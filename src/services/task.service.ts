@@ -22,7 +22,6 @@ export type BulkDeleteTasksServiceInput = z.input<typeof bulkDeleteTasksSchema>;
 
 export interface TaskDto {
   id: string;
-  userId: string;
   title: string;
   description: string | null;
   completed: boolean;
@@ -35,7 +34,6 @@ export interface TaskDto {
 function toTaskDto(row: TaskRow): TaskDto {
   return {
     id: row.id,
-    userId: row.userId,
     title: row.title,
     description: row.description,
     completed: row.completed,

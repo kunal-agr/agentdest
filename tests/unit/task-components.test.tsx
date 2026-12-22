@@ -13,7 +13,6 @@ import { THEME_STORAGE_KEY } from "@/lib/theme";
 
 const SAMPLE_TASK: TaskDto = {
   id: "11111111-1111-4111-8111-111111111111",
-  userId: "local-user",
   title: "Send the revised proposal to Maya",
   description: "Include updated timeline",
   completed: false,

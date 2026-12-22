@@ -21,6 +21,7 @@ model -> tool call -> TypeScript function runs -> result goes back to model -> f
 - PostgreSQL (local install, no Docker) + Drizzle ORM + drizzle-kit migrations
 - Vitest for tests
 - Use current stable versions only. No beta/canary. Record exact versions in README after install.
+  - *Exceptions to stable-only:* `next-auth@5.0.0-beta.32` (pinned exact; Auth.js v5 has no stable release yet, approved in Phase 1.5).
 - AI SDK APIs change between major versions. Check the official docs for the installed version before writing agent code.
 
 ## Commands (create these npm scripts in Phase 0)

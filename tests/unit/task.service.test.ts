@@ -61,7 +61,6 @@ describe("TaskService (unit)", () => {
     });
     expect(result).toEqual({
       id: row.id,
-      userId: USER_ID,
       title: "Write tests",
       description: null,
       completed: false,
@@ -70,6 +69,7 @@ describe("TaskService (unit)", () => {
       createdAt: "2026-12-22T12:00:00.000Z",
       updatedAt: "2026-12-22T12:00:00.000Z",
     });
+    expect(result).not.toHaveProperty("userId");
   });
 
   it("FR-TASK-008: rejects invalid create payloads with ZodError", async () => {

@@ -1,9 +1,14 @@
 "use client";
 
 import { ListTodo } from "lucide-react";
+import { AccountMenu, type AccountMenuUser } from "@/components/ui/AccountMenu";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
-export function AppHeader() {
+export interface AppHeaderProps {
+  user?: AccountMenuUser | null;
+}
+
+export function AppHeader({ user = null }: AppHeaderProps) {
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-app/95 backdrop-blur-sm">
       <div className="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-3 px-4 sm:px-8">
@@ -20,6 +25,7 @@ export function AppHeader() {
           {/* Reserved slot for the Classic / Agent mode toggle (Phase 4). */}
           <div data-slot="mode-toggle" className="hidden" aria-hidden="true" />
           <ThemeToggle />
+          {user && <AccountMenu user={user} />}
         </div>
       </div>
     </header>

@@ -81,21 +81,21 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 
 ## Phase 1.5: Google OAuth
 
-**Goal:** real user authentication with Google OAuth and per-user protection on `/api/chat`.
-**Covers:** FR-AUTH-001 to 007, FR-LIMIT-001 to 003.
+**Goal:** real user authentication with Google OAuth and a reusable per-user rate-limiter service.
+**Covers:** FR-AUTH-001 to 007, FR-LIMIT-001 to 002 (service + tests only; wired to `POST /api/chat` in Phase 2, and `FR-LIMIT-003` chat cap-reached UI state in Phase 4 because `/api/chat` does not exist yet).
 
-- [ ] Install Auth.js (NextAuth v5) and the Drizzle adapter (per SRS D-6)
-- [ ] Migration: `users`, `accounts`, `sessions`, `verification_tokens` (`tasks.user_id` stays `text` matching Auth.js user id)
-- [ ] Configure Google provider only, database sessions, any Google account may sign in (`AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`)
-- [ ] `app/api/auth/[...nextauth]/route.ts`
-- [ ] Update `lib/current-user.ts` so `getCurrentUserId()` reads the real session; unauthenticated `/api/*` requests (except `/api/health` and `/api/auth/*`) return 401 `UNAUTHORIZED`
-- [ ] Sign-in page (`app/login/page.tsx`) with Google button, friendly failure message + retry; redirect unauthenticated app visitors to sign-in
-- [ ] Header account menu showing signed-in user's name/avatar (with initials fallback) and sign-out action
-- [ ] Per-user rate limit (`RATE_LIMIT_PER_MINUTE`) and daily message cap (`DAILY_MESSAGE_CAP`, counting only user messages sent to `/api/chat`, never classic CRUD) — storage choice (DB table vs in-memory) decided in the Phase 1.5 plan
-- [ ] Chat UI state for daily cap reached (disabled input with clear explanation; Classic mode keeps working)
-- [ ] Tests: two real users isolated, unauthenticated requests rejected with 401, rate limit / daily cap tests
+- [x] Install Auth.js (NextAuth v5) and the Drizzle adapter (per SRS D-6)
+- [x] Migration: `users`, `accounts`, `sessions`, `verification_tokens`, `chat_usage_events` (`tasks.user_id` stays `text` matching Auth.js user id, default `'local-user'` dropped, no FK yet)
+- [x] Configure Google provider only, database sessions, any Google account may sign in (`AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`)
+- [x] `app/api/auth/[...nextauth]/route.ts`
+- [x] Update `lib/current-user.ts` so `getCurrentUserId()` reads the real session; unauthenticated `/api/*` requests (except `/api/health` and `/api/auth/*`) return 401 `UNAUTHORIZED`
+- [x] Sign-in page (`app/login/page.tsx`) with Google button, friendly failure message + retry; redirect unauthenticated app visitors to sign-in
+- [x] Header account menu showing signed-in user's name/avatar (with initials fallback) and sign-out action
+- [x] Per-user rate limit (`RATE_LIMIT_PER_MINUTE`) and daily message cap (`DAILY_MESSAGE_CAP`) as a reusable DB-backed service with transactional check-and-insert and old-row cleanup (to be wired to `POST /api/chat` in Phase 2; never applied to classic CRUD)
+- [ ] *(Moved to Phase 4)* Chat UI state for daily cap reached (disabled input with clear explanation; Classic mode keeps working)
+- [x] Tests: two real users isolated, unauthenticated requests rejected with 401, sign-in redirect, rate limit / daily cap tests
 
-**Done when:** Google sign-in/sign-out works end to end; unauthenticated API calls return 401; two real Google users cannot see each other's tasks; `/api/chat` rate-limit and daily-cap rules are verified.
+**Done when:** Google sign-in/sign-out works end to end; unauthenticated API calls return 401; two real Google users cannot see each other's tasks; rate-limit and daily-cap service rules are verified (wiring to `/api/chat` happens in Phase 2).
 
 ---
 

@@ -339,10 +339,10 @@ Detailed tree with the purpose of each file: `ARCHITECTURE.md` section 4.
 | FR-TASK-* | 1a |
 | FR-UI-001 to 007, FR-UI-009 | 1b |
 | FR-EXT-* (optional; FR-EXT-001 and FR-EXT-006 not in v1) | 1X |
-| FR-AUTH-001 to 007, FR-LIMIT-001 to 003 | 1.5 |
-| FR-AGENT-001, 008, 011, 012 (no tools yet) | 2 |
+| FR-AUTH-001 to 007; FR-LIMIT-001 to 003 *(split: limiter service + tests in 1.5; wired to `/api/chat` in 2; cap-reached chat UI state in 4)* | 1.5 |
+| FR-AGENT-001, 008, 011, 012 (no tools yet); wire `FR-LIMIT-001` & `002` to `POST /api/chat` | 2 |
 | FR-AGENT-002 to 007, FR-TOOL-001 to 003, FR-TOOL-005, FR-TOOL-006, FR-TOOL-007 (returns `confirmation_required` stub) | 3 |
-| FR-UI-008, FR-CHAT-001 to 003, 006, FR-AGENT-009 | 4 |
+| FR-UI-008, FR-CHAT-001 to 003, 006, FR-AGENT-009; `FR-LIMIT-003` chat cap-reached UI state | 4 |
 | FR-CONV-*, FR-CHAT-005 | 5 |
 | FR-SAFE-*, FR-AGENT-010, FR-TOOL-004, FR-TOOL-007 (full `BULK_DELETE_TASKS` confirmation flow), FR-CHAT-004, 007 | 6 |
 | FR-VOICE-* | 7 |

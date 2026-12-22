@@ -10,47 +10,54 @@ todo-agent/
 ├── .gitignore                        Ignores node_modules, .next, coverage, .env* (except .env.example), build output
 ├── .prettierignore                   Paths skipped by Prettier
 ├── .prettierrc                       Prettier formatting settings
-├── AGENTS.md                         Rules for AI coding agents, session protocol, strict secrets access rules
+├── AGENTS.md                         Rules for AI coding agents, session protocol, stable-only exception, strict secrets rules
 ├── README.md                         Setup instructions, scripts, exact installed versions, status
 ├── drizzle.config.ts                 Drizzle Kit config (explicitly loads .env.local via dotenv)
 ├── eslint.config.mjs                 ESLint flat config + layer-boundary no-restricted-imports rules (ignores coverage/**)
 ├── next.config.ts                    Next.js configuration
-├── package.json                      Dependencies and Windows-safe npm scripts (incl. test:coverage)
+├── package.json                      Dependencies (incl. pinned next-auth@5.0.0-beta.32) and Windows-safe npm scripts
 ├── postcss.config.mjs                PostCSS config with @tailwindcss/postcss (Tailwind v4)
 ├── tsconfig.json                     Strict TypeScript config with @/* -> ./src/*
 ├── vitest.config.ts                  Unit/component/agent tests + v8 coverage (80% lines threshold on src/services/**)
 ├── vitest.integration.config.ts      Integration tests config (runs setup.ts against DATABASE_URL_TEST)
 ├── drizzle/
-│   └── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
+│   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
+│   └── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
 ├── scripts/
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST
 ├── src/
 │   ├── app/
 │   │   ├── api/
+│   │   │   ├── auth/[...nextauth]/route.ts  Auth.js Google OAuth handlers (GET/POST, lazy init)
 │   │   │   ├── health/route.ts       GET /api/health (returns app + database connectivity status)
 │   │   │   └── tasks/
 │   │   │       ├── route.ts          GET /api/tasks (list/filter/sort), POST /api/tasks (create)
 │   │   │       └── [id]/
 │   │   │           ├── route.ts      GET/PATCH/DELETE /api/tasks/:id
 │   │   │           └── complete/route.ts  POST /api/tasks/:id/complete (idempotent)
-│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink), focus & reduced-motion
+│   │   ├── login/page.tsx            Google sign-in page (redirects signed-in users to /, maps auth errors)
+│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink, --google-*)
 │   │   ├── layout.tsx                Root layout loading fonts + static THEME_BOOTSTRAP_SCRIPT
-│   │   └── page.tsx                  Dynamic Server Component passing APP_TIMEZONE to TaskWorkspace
+│   │   └── page.tsx                  Dynamic Server Component: auth guard (/login redirect) + APP_TIMEZONE -> TaskWorkspace
 │   ├── db/
 │   │   ├── client.ts                 Lazy Drizzle + pg Pool client, health check, pool close helper
-│   │   ├── schema.ts                 Drizzle schema (tasks table, task_priority enum, indexes)
+│   │   ├── schema.ts                 Drizzle schema (tasks, users, accounts, sessions, verification_tokens, chat_usage_events)
 │   │   └── url.ts                    resolveDatabaseUrl() and assertNotDevDatabase() guard
 │   ├── lib/
-│   │   ├── current-user.ts           getCurrentUserId() stub returning 'local-user' (Auth.js in Phase 1.5)
+│   │   ├── auth.ts                   Lazy Auth.js v5 config (DrizzleAdapter, Google provider, DB sessions)
+│   │   ├── current-user.ts           getCurrentUser() and getCurrentUserId() (throws 401 UNAUTHORIZED when signed out)
 │   │   ├── dates.ts                  APP_TIMEZONE-aware date range, overdue, datetime-local, and display helpers
 │   │   ├── env.ts                    Zod-validated environment parser with cached getEnv()
 │   │   ├── errors.ts                 AppError and HTTP-mapped subclasses
 │   │   ├── http.ts                   handleRoute(), mapErrorToResponse(), parseJsonBody()
 │   │   ├── logger.ts                 Structured JSON logger respecting LOG_LEVEL
-│   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing
+│   │   ├── rate-limit.ts             DB-backed RateLimiter & DrizzleRateLimitStore (advisory lock, cleanup)
+│   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
 │   │   └── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
 │   ├── agent/tools/.gitkeep          Placeholder (Phase 3)
 │   ├── components/
+│   │   ├── auth/
+│   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
 │   │   ├── chat/.gitkeep             Placeholder (Phases 4, 6, 7)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
@@ -61,7 +68,8 @@ todo-agent/
 │   │   │   ├── TaskList.tsx          Skeletons, empty, empty-filter + Clear filters, error + Retry
 │   │   │   └── TaskWorkspace.tsx     SWR-backed Classic UI orchestrator and action error banner
 │   │   └── ui/
-│   │       ├── AppHeader.tsx         64px header w/ logo, reserved Phase 4 toggle slot, ThemeToggle
+│   │       ├── AccountMenu.tsx       Circular avatar w/ initials fallback, keyboard menu, Sign out
+│   │       ├── AppHeader.tsx         64px header w/ logo, reserved Phase 4 toggle slot, ThemeToggle, AccountMenu
 │   │       ├── Badge.tsx             PriorityBadge (dot + text label)
 │   │       ├── Button.tsx            Token-based button variants (primary, secondary, danger, ghost)
 │   │       ├── Dialog.tsx            Native <dialog> wrapper (centered desktop / bottom-sheet mobile)
@@ -69,7 +77,7 @@ todo-agent/
 │   ├── repositories/
 │   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, transactional bulk)
 │   ├── services/
-│   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete)
+│   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
 │   └── validation/
 │       └── task.schema.ts            Shared Zod v4 schemas (create, update, list query, id, bulk max 50)
 ├── tests/
@@ -77,21 +85,23 @@ todo-agent/
 │   ├── live/.gitkeep                 Placeholder (Phase 2)
 │   ├── integration/
 │   │   ├── health.test.ts            Integration test verifying /api/health + tasks query on todoagent_test
+│   │   ├── rate-limit.test.ts        DB rate limiter concurrency (advisory lock) and cleanup tests
 │   │   ├── setup.ts                  Loads .env.local, enforces assertNotDevDatabase(), sets DATABASE_URL
 │   │   ├── task.repository.test.ts   Repo tests: isolation, LIKE escaping, sorting, bulk rollback
-│   │   └── tasks.api.test.ts         Route tests: CRUD, updatedAt, idempotent complete, 400 vs 404
+│   │   └── tasks.api.test.ts         Route tests: 401 unauthenticated, two-user isolation, CRUD, no userId in DTO
 │   └── unit/
+│       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
 │       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
-│       └── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits)
+│       └── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
 └── docs/
-    ├── API.md                        REST API reference generated from Phase 1a endpoints
-    ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs
+    ├── API.md                        REST API reference (TaskDto without userId, 401 UNAUTHORIZED)
+    ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a & 1b complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b & 1.5 complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

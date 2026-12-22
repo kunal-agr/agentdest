@@ -1,4 +1,10 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const authMock = vi.fn();
+vi.mock("@/lib/auth", () => ({
+  auth: () => authMock(),
+}));
+
 import { GET as listTasks, POST as createTask } from "@/app/api/tasks/route";
 import { POST as completeTask } from "@/app/api/tasks/[id]/complete/route";
 import {
@@ -7,16 +13,36 @@ import {
   PATCH as updateTask,
 } from "@/app/api/tasks/[id]/route";
 import { assertNotDevDatabase, closeDbPool, getDb } from "@/db/client";
-import { tasks } from "@/db/schema";
-import { taskRepository } from "@/repositories/task.repository";
+import { tasks, users } from "@/db/schema";
 
-async function cleanTestTasks(): Promise<void> {
+const USER_A = {
+  id: "user-a-id",
+  name: "Alice Example",
+  email: "alice@example.com",
+  image: null,
+};
+
+const USER_B = {
+  id: "user-b-id",
+  name: "Bob Example",
+  email: "bob@example.com",
+  image: null,
+};
+
+function signInAs(user: typeof USER_A | typeof USER_B | null) {
+  authMock.mockImplementation(async () => (user ? { user } : null));
+}
+
+async function cleanAndSeedUsers(): Promise<void> {
   const url = process.env.DATABASE_URL;
   if (!url) {
     throw new Error("DATABASE_URL must be set to todoagent_test.");
   }
   assertNotDevDatabase(url, "tasks API integration test cleanup");
-  await getDb().delete(tasks);
+  const db = getDb();
+  await db.delete(tasks);
+  await db.delete(users);
+  await db.insert(users).values([USER_A, USER_B]);
 }
 
 function makeRouteParams(id: string) {
@@ -25,14 +51,61 @@ function makeRouteParams(id: string) {
 
 describe("/api/tasks routes (integration)", () => {
   beforeEach(async () => {
-    await cleanTestTasks();
+    await cleanAndSeedUsers();
+    signInAs(USER_A);
   });
 
   afterAll(async () => {
     await closeDbPool();
   });
 
-  it("FR-TASK-001 / FR-TASK-003 / FR-TASK-005: creates, gets, deletes a task", async () => {
+  it("FR-AUTH-002: unauthenticated requests to /api/tasks* return 401 UNAUTHORIZED", async () => {
+    signInAs(null);
+    const id = "11111111-1111-4111-8111-111111111111";
+
+    const listRes = await listTasks(new Request("http://localhost:3000/api/tasks"));
+    expect(listRes.status).toBe(401);
+    expect(((await listRes.json()) as { error: { code: string } }).error.code).toBe("UNAUTHORIZED");
+
+    const createRes = await createTask(
+      new Request("http://localhost:3000/api/tasks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Blocked" }),
+      }),
+    );
+    expect(createRes.status).toBe(401);
+
+    const getRes = await getTask(
+      new Request(`http://localhost:3000/api/tasks/${id}`),
+      makeRouteParams(id),
+    );
+    expect(getRes.status).toBe(401);
+
+    const patchRes = await updateTask(
+      new Request(`http://localhost:3000/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Nope" }),
+      }),
+      makeRouteParams(id),
+    );
+    expect(patchRes.status).toBe(401);
+
+    const deleteRes = await deleteTask(
+      new Request(`http://localhost:3000/api/tasks/${id}`, { method: "DELETE" }),
+      makeRouteParams(id),
+    );
+    expect(deleteRes.status).toBe(401);
+
+    const completeRes = await completeTask(
+      new Request(`http://localhost:3000/api/tasks/${id}/complete`, { method: "POST" }),
+      makeRouteParams(id),
+    );
+    expect(completeRes.status).toBe(401);
+  });
+
+  it("FR-TASK-001 / FR-TASK-003 / FR-TASK-005: creates, gets, deletes a task without exposing userId", async () => {
     const createRes = await createTask(
       new Request("http://localhost:3000/api/tasks", {
         method: "POST",
@@ -62,6 +135,7 @@ describe("/api/tasks routes (integration)", () => {
     expect(createdBody.task.priority).toBe("HIGH");
     expect(createdBody.task.createdAt).toBeTruthy();
     expect(createdBody.task.updatedAt).toBeTruthy();
+    expect(createdBody.task).not.toHaveProperty("userId");
 
     const getRes = await getTask(
       new Request(`http://localhost:3000/api/tasks/${createdBody.task.id}`),
@@ -183,7 +257,7 @@ describe("/api/tasks routes (integration)", () => {
     expect(body.tasks.map((t) => t.title)).toEqual(["High pending"]);
   });
 
-  it("FR-TASK-008 / FR-TASK-009 / FR-TASK-010: returns 400 for invalid UUID and 404 for foreign task", async () => {
+  it("FR-TASK-008 / FR-TASK-009 / FR-TASK-010 / FR-AUTH-007: isolates two real users and returns 400/404", async () => {
     const badIdRes = await getTask(
       new Request("http://localhost:3000/api/tasks/not-a-uuid"),
       makeRouteParams("not-a-uuid"),
@@ -194,30 +268,45 @@ describe("/api/tasks routes (integration)", () => {
     };
     expect(badIdBody.error.code).toBe("VALIDATION_ERROR");
 
-    const invalidCreateRes = await createTask(
+    // User A creates a task
+    const userACreate = await createTask(
       new Request("http://localhost:3000/api/tasks", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: "" }),
+        body: JSON.stringify({ title: "Alice private task" }),
       }),
     );
-    expect(invalidCreateRes.status).toBe(400);
-    const invalidCreateBody = (await invalidCreateRes.json()) as {
-      error: { code: string; details?: Record<string, string[]> };
-    };
-    expect(invalidCreateBody.error.code).toBe("VALIDATION_ERROR");
-    expect(invalidCreateBody.error.details).toHaveProperty("title");
+    expect(userACreate.status).toBe(201);
+    const { task: aliceTask } = (await userACreate.json()) as { task: { id: string } };
 
-    const foreignTask = await taskRepository.create("other-user", {
-      title: "Other user task",
-      priority: "MEDIUM",
-    });
-    const foreignRes = await getTask(
-      new Request(`http://localhost:3000/api/tasks/${foreignTask.id}`),
-      makeRouteParams(foreignTask.id),
+    // Switch session to User B
+    signInAs(USER_B);
+
+    const bobList = await listTasks(new Request("http://localhost:3000/api/tasks"));
+    expect(bobList.status).toBe(200);
+    expect(((await bobList.json()) as { tasks: unknown[] }).tasks).toHaveLength(0);
+
+    const bobGet = await getTask(
+      new Request(`http://localhost:3000/api/tasks/${aliceTask.id}`),
+      makeRouteParams(aliceTask.id),
     );
-    expect(foreignRes.status).toBe(404);
-    const foreignBody = (await foreignRes.json()) as { error: { code: string } };
-    expect(foreignBody.error.code).toBe("NOT_FOUND");
+    expect(bobGet.status).toBe(404);
+    expect(((await bobGet.json()) as { error: { code: string } }).error.code).toBe("NOT_FOUND");
+
+    const bobPatch = await updateTask(
+      new Request(`http://localhost:3000/api/tasks/${aliceTask.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Hijacked" }),
+      }),
+      makeRouteParams(aliceTask.id),
+    );
+    expect(bobPatch.status).toBe(404);
+
+    const bobDelete = await deleteTask(
+      new Request(`http://localhost:3000/api/tasks/${aliceTask.id}`, { method: "DELETE" }),
+      makeRouteParams(aliceTask.id),
+    );
+    expect(bobDelete.status).toBe(404);
   });
 });

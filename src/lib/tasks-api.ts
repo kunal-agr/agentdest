@@ -8,7 +8,6 @@ export type DueDateFilter = "all" | "overdue" | "today" | "upcoming";
 
 export interface TaskDto {
   id: string;
-  userId: string;
   title: string;
   description: string | null;
   completed: boolean;

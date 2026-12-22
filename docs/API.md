@@ -2,7 +2,7 @@
 
 Generated from the Phase 1a endpoints (`src/app/api/tasks/**` and `src/app/api/health/route.ts`).
 
-All task endpoints scope queries by the server-side `userId` from `getCurrentUserId()` (`FR-TASK-010`). In Phases 0–1 this returns `"local-user"`; Phase 1.5 replaces it with the Auth.js session user id.
+All task endpoints scope queries by the server-side `userId` from `getCurrentUserId()` (`FR-TASK-010`). From Phase 1.5 this reads the Auth.js database session; unauthenticated requests return `401 UNAUTHORIZED`.
 
 ## Common conventions
 
@@ -11,7 +11,6 @@ All task endpoints scope queries by the server-side `userId` from `getCurrentUse
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111111",
-  "userId": "local-user",
   "title": "Buy groceries",
   "description": "Milk and eggs",
   "completed": false,
@@ -22,6 +21,7 @@ All task endpoints scope queries by the server-side `userId` from `getCurrentUse
 }
 ```
 
+- `userId` is intentionally omitted from API responses; ownership is enforced server-side.
 - Dates are stored in UTC (`timestamptz`) and serialized as ISO 8601 strings.
 - `priority` is one of `"LOW"`, `"MEDIUM"`, `"HIGH"` (default `"MEDIUM"`).
 - `description` and `dueDate` are nullable.

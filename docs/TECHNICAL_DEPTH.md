@@ -24,6 +24,10 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Native `<dialog>` | `Dialog` and `DeleteConfirmDialog` use native `<dialog>` with `.showModal()` / `.close()` | Built-in focus trapping, Escape (`onCancel`), and `::backdrop` styling with minimal code |
 | Theme bootstrap | Constant `THEME_BOOTSTRAP_SCRIPT` with `try/catch` around `localStorage` | Prevents flash of wrong theme (`FR-UI-009`) via documented `dangerouslySetInnerHTML` exception (no dynamic input) |
 | Coverage threshold | `@vitest/coverage-v8@5.1.2` with 80% lines threshold on `src/services/**` | Enforces `NFR-MAINT-002` automatically via `npm run test:coverage` |
+| Auth.js v5 pin | `next-auth@5.0.0-beta.32` + `@auth/drizzle-adapter@1.11.3` (exact versions) | Approved exception to stable-only (ADR #10); no stable v5 release yet; matches App Router & `AUTH_*` env vars |
+| Rate-limit store | PostgreSQL `chat_usage_events` behind `RateLimitStore` interface | Durable across restarts/serverless; uses `pg_advisory_xact_lock(hashtext(userId))` in one transaction to avoid races |
+| No `tasks.user_id` FK | Dropped `.default("local-user")`, kept no FK to `users.id` | Avoids breaking existing `'local-user'` rows in `todoagent_dev` and repository tests using arbitrary user ids |
+| Omit `userId` in `TaskDto` | Removed `userId` from API task responses | UI doesn't need it; ownership is always enforced server-side |
 
 ## Learnings
 
@@ -50,3 +54,5 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - Scheduled daily digest
 - Semantic search with pgvector
 - Multi-agent setups
+- Check for a stable `next-auth` (Auth.js v5) release to replace pinned `next-auth@5.0.0-beta.32`
+- Add foreign key `tasks.user_id -> users.id` once legacy `'local-user'` rows are cleaned up and repository tests seed real `users` rows

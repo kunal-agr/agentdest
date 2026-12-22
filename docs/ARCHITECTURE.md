@@ -325,6 +325,7 @@ Validated at startup in `lib/env.ts` (Zod). Names are listed in `.env.example`.
 | 7 | Messages stored as JSONB parts | Tolerates SDK format changes |
 | 8 | Auth.js (NextAuth v5) + Drizzle adapter, Google provider only, database sessions (SRS D-6) | Public sign-in with simple session revocation and Drizzle-native tables; no password storage |
 | 9 | Default model provider `google` (Gemini via `@ai-sdk/google`), model id in `AI_MODEL` (SRS D-4) | Free-tier-friendly default while keeping provider switching via env |
+| 10 | Pin `next-auth@5.0.0-beta.32` (exact) as an exception to stable-only | Auth.js v5 has no stable release yet; v5 matches App Router ergonomics and `AUTH_*` env vars, and declares Next 16 / React 19 peer support. Revisit when stable v5 ships |
 
 ## 13. Evolution path
 

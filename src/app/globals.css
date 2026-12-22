@@ -29,6 +29,9 @@
   --priority-high: #d65b4a;
   --overdue: #c33d3d;
   --overlay: rgb(15 18 13 / 48%);
+  --google-surface: #ffffff;
+  --google-ink: #1f1f1f;
+  --google-border: #dadce0;
 }
 
 [data-theme="dark"] {
@@ -60,6 +63,9 @@
   --priority-high: #ff806b;
   --overdue: #ff7777;
   --overlay: rgb(0 0 0 / 68%);
+  --google-surface: #f8f9fa;
+  --google-ink: #1f1f1f;
+  --google-border: #dadce0;
 }
 
 @theme inline {
@@ -89,6 +95,9 @@
   --color-priority-low: var(--priority-low);
   --color-priority-medium: var(--priority-medium);
   --color-priority-high: var(--priority-high);
+  --color-google-surface: var(--google-surface);
+  --color-google-ink: var(--google-ink);
+  --color-google-border: var(--google-border);
 
   --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
   --font-display: var(--font-manrope), "Manrope", system-ui, sans-serif;
