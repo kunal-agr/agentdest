@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment files (keep .env.example)
+.env*
+!.env.example
+
+# Testing / logs
+coverage/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
