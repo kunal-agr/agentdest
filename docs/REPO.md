@@ -7,18 +7,18 @@ Folder structure and what each file does. Keep this updated as files are added o
 ```
 todo-agent/
 ├── .env.example                      Environment variable names and safe defaults (no secrets)
-├── .gitignore                        Ignores node_modules, .next, .env* (except .env.example), build output
+├── .gitignore                        Ignores node_modules, .next, coverage, .env* (except .env.example), build output
 ├── .prettierignore                   Paths skipped by Prettier
 ├── .prettierrc                       Prettier formatting settings
 ├── AGENTS.md                         Rules for AI coding agents, session protocol, strict secrets access rules
 ├── README.md                         Setup instructions, scripts, exact installed versions, status
 ├── drizzle.config.ts                 Drizzle Kit config (explicitly loads .env.local via dotenv)
-├── eslint.config.mjs                 ESLint flat config + layer-boundary no-restricted-imports rules
+├── eslint.config.mjs                 ESLint flat config + layer-boundary no-restricted-imports rules (ignores coverage/**)
 ├── next.config.ts                    Next.js configuration
-├── package.json                      Dependencies and Windows-safe npm scripts
+├── package.json                      Dependencies and Windows-safe npm scripts (incl. test:coverage)
 ├── postcss.config.mjs                PostCSS config with @tailwindcss/postcss (Tailwind v4)
 ├── tsconfig.json                     Strict TypeScript config with @/* -> ./src/*
-├── vitest.config.ts                  Unit and agent tests config
+├── vitest.config.ts                  Unit/component/agent tests + v8 coverage (80% lines threshold on src/services/**)
 ├── vitest.integration.config.ts      Integration tests config (runs setup.ts against DATABASE_URL_TEST)
 ├── drizzle/
 │   └── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
@@ -33,21 +33,39 @@ todo-agent/
 │   │   │       └── [id]/
 │   │   │           ├── route.ts      GET/PATCH/DELETE /api/tasks/:id
 │   │   │           └── complete/route.ts  POST /api/tasks/:id/complete (idempotent)
-│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables wired via @theme inline
-│   │   ├── layout.tsx                Root layout loading Inter, Manrope, and JetBrains Mono fonts
-│   │   └── page.tsx                  Minimal Phase 0 placeholder page
+│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink), focus & reduced-motion
+│   │   ├── layout.tsx                Root layout loading fonts + static THEME_BOOTSTRAP_SCRIPT
+│   │   └── page.tsx                  Dynamic Server Component passing APP_TIMEZONE to TaskWorkspace
 │   ├── db/
 │   │   ├── client.ts                 Lazy Drizzle + pg Pool client, health check, pool close helper
 │   │   ├── schema.ts                 Drizzle schema (tasks table, task_priority enum, indexes)
 │   │   └── url.ts                    resolveDatabaseUrl() and assertNotDevDatabase() guard
 │   ├── lib/
 │   │   ├── current-user.ts           getCurrentUserId() stub returning 'local-user' (Auth.js in Phase 1.5)
+│   │   ├── dates.ts                  APP_TIMEZONE-aware date range, overdue, datetime-local, and display helpers
 │   │   ├── env.ts                    Zod-validated environment parser with cached getEnv()
 │   │   ├── errors.ts                 AppError and HTTP-mapped subclasses
 │   │   ├── http.ts                   handleRoute(), mapErrorToResponse(), parseJsonBody()
-│   │   └── logger.ts                 Structured JSON logger respecting LOG_LEVEL
+│   │   ├── logger.ts                 Structured JSON logger respecting LOG_LEVEL
+│   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing
+│   │   └── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
 │   ├── agent/tools/.gitkeep          Placeholder (Phase 3)
-│   ├── components/{chat,tasks,ui}/.gitkeep  Placeholders (Phases 1b, 4, 6, 7)
+│   ├── components/
+│   │   ├── chat/.gitkeep             Placeholder (Phases 4, 6, 7)
+│   │   ├── tasks/
+│   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
+│   │   │   ├── QuickAddForm.tsx      Inline quick-add form preserving input on error
+│   │   │   ├── TaskFilters.tsx       Search w/ clear, sort select, scrollable status/priority/due chips
+│   │   │   ├── TaskFormDialog.tsx    Create/edit dialog with APP_TIMEZONE datetime-local conversion
+│   │   │   ├── TaskItem.tsx          Task row: checkbox, priority dot+label, due date, Overdue indicator
+│   │   │   ├── TaskList.tsx          Skeletons, empty, empty-filter + Clear filters, error + Retry
+│   │   │   └── TaskWorkspace.tsx     SWR-backed Classic UI orchestrator and action error banner
+│   │   └── ui/
+│   │       ├── AppHeader.tsx         64px header w/ logo, reserved Phase 4 toggle slot, ThemeToggle
+│   │       ├── Badge.tsx             PriorityBadge (dot + text label)
+│   │       ├── Button.tsx            Token-based button variants (primary, secondary, danger, ghost)
+│   │       ├── Dialog.tsx            Native <dialog> wrapper (centered desktop / bottom-sheet mobile)
+│   │       └── ThemeToggle.tsx       System/Light/Dark toggle via useSyncExternalStore
 │   ├── repositories/
 │   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, transactional bulk)
 │   ├── services/
@@ -63,14 +81,17 @@ todo-agent/
 │   │   ├── task.repository.test.ts   Repo tests: isolation, LIKE escaping, sorting, bulk rollback
 │   │   └── tasks.api.test.ts         Route tests: CRUD, updatedAt, idempotent complete, 400 vs 404
 │   └── unit/
+│       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
+│       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
+│       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
 │       └── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits)
 └── docs/
     ├── API.md                        REST API reference generated from Phase 1a endpoints
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0 & 1a complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a & 1b complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

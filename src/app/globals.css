@@ -21,6 +21,7 @@
   --warning-bg: #fff3d8;
   --danger: #c33d3d;
   --danger-bg: #fceaea;
+  --danger-ink: #ffffff;
   --info: #376a8a;
   --focus: #6d9e16;
   --priority-low: #7c9b9a;
@@ -51,6 +52,7 @@
   --warning-bg: #342a18;
   --danger: #ff7777;
   --danger-bg: #351d1d;
+  --danger-ink: #151b0c;
   --info: #83b9d9;
   --focus: #c8f45a;
   --priority-low: #8db5b0;
@@ -80,6 +82,7 @@
   --color-warning-bg: var(--warning-bg);
   --color-danger: var(--danger);
   --color-danger-bg: var(--danger-bg);
+  --color-danger-ink: var(--danger-ink);
   --color-info: var(--info);
   --color-focus: var(--focus);
   --color-overdue: var(--overdue);
@@ -109,4 +112,24 @@ body {
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+dialog::backdrop {
+  background-color: var(--overlay);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

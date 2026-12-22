@@ -8,7 +8,7 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 |---|---|---|
 | SRS D-1 | Drizzle ORM over Prisma | Close to SQL, lightweight, explicit migrations |
 | SRS D-2 | Own `pending_actions` table for destructive confirmations | Enforced in code, SDK-independent; revisit in Phase 6 |
-| SRS D-3 | SWR for client data fetching | Simple revalidation; confirm in Phase 1 |
+| SRS D-3 | SWR for client data fetching | Confirmed in Phase 1b (`swr@2.5.1`): simple caching, revalidation, loading/error states |
 | SRS D-4 | Default LLM provider is `google` (Gemini via `@ai-sdk/google`), `AI_MODEL` in env | Free-tier-friendly default; provider switching stays env-driven. Verify current Gemini tool-calling model & free-tier limits in Phase 2 |
 | SRS D-6 | Auth.js (NextAuth v5) + Drizzle adapter, Google provider only, database sessions | Real multi-user auth in v1 (Phase 1.5), simple revocation, no passwords |
 | Bulk tools | `bulkCreateTasks`, `bulkUpdateTasks`, `bulkDeleteTasks` (max 50, single DB transaction) | Atomic operations (`NFR-REL-002`); `bulkDeleteTasks` creates ONE `BULK_DELETE_TASKS` pending action (`{ items: [{ id, title }] }`) |
@@ -20,16 +20,24 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Phase 1 split | Phase 1 split into `1a` (backend) and `1b` (UI); optional extensions renamed `1B` → `1X` | Keeps sessions focused and avoids naming clashes |
 | Bulk delete safety | `TaskService.bulkDelete` has no REST route or direct agent tool | Only Phase 6 `ConfirmationService` may call it after explicit user confirmation (`FR-TOOL-007`) |
 | Invalid ID vs missing | Invalid UUID returns `400 VALIDATION_ERROR`; valid UUID missing or foreign returns `404 NOT_FOUND` | Distinguishes bad client syntax from missing/unauthorized resources without leaking existence |
+| Timezone propagation | Server Component `page.tsx` (`force-dynamic`) passes `getEnv().APP_TIMEZONE` to `TaskWorkspace` | Keeps client date filtering (`Today`/`Upcoming`/`Overdue`) and `datetime-local` conversion accurate without exposing other env vars |
+| Native `<dialog>` | `Dialog` and `DeleteConfirmDialog` use native `<dialog>` with `.showModal()` / `.close()` | Built-in focus trapping, Escape (`onCancel`), and `::backdrop` styling with minimal code |
+| Theme bootstrap | Constant `THEME_BOOTSTRAP_SCRIPT` with `try/catch` around `localStorage` | Prevents flash of wrong theme (`FR-UI-009`) via documented `dangerouslySetInnerHTML` exception (no dynamic input) |
+| Coverage threshold | `@vitest/coverage-v8@5.1.2` with 80% lines threshold on `src/services/**` | Enforces `NFR-MAINT-002` automatically via `npm run test:coverage` |
 
 ## Learnings
 
 - **Lazy DB pool init:** Keeping `resolveDatabaseUrl()` and `assertNotDevDatabase()` in a side-effect-free `src/db/url.ts` and initializing the `pg` Pool lazily inside `getDb()` prevents hoisted ES imports (such as in `scripts/migrate-test.ts`) from failing before `dotenv.config({ path: ".env.local" })` runs, and avoids requiring DB env vars during Next.js static builds.
 - **ESLint health route exception:** `src/app/api/health/route.ts` is explicitly exempted in `eslint.config.mjs` from the `no-restricted-imports` rule blocking `@/db/*`, so every other route handler stays strictly layered behind services.
-- **Vitest 5 config warning:** Vitest `5.1.2` warns about ESM syntax in `vitest.config.ts` / `vitest.integration.config.ts` when `package.json` lacks `"type": "module"`. Non-blocking for Phase 0.
+- **Vitest 5 config warning:** Vitest `5.1.2` warns about ESM syntax in `vitest.config.ts` / `vitest.integration.config.ts` when `package.json` lacks `"type": "module"`. Non-blocking.
 - **Windows Next.js 16 Turbopack:** `next build` creates a junction point inside `.next/node_modules` for `pg`, which requires running outside restricted sandboxes on Windows.
 - **Postgres access in sandbox:** `npm run test:integration` hits `connect ETIMEDOUT 127.0.0.1:5432` inside the standard sandbox; run it with sandbox bypass when needed for localhost PostgreSQL.
 - **Explicit SQL ordering & escaping:** Using `sql` `CASE` for priority (`LOW < MEDIUM < HIGH`), `NULLS LAST` for `dueDate`, and `ESCAPE '\'` after escaping `\`, `%`, and `_` in `q` search makes filter/sort behavior deterministic regardless of Postgres defaults.
 - **Zod v4 service input typing:** Typing `TaskService` method inputs with `z.input<typeof schema>` lets internal callers omit fields with defaults (like `priority`) while still running `.parse()` at runtime.
+- **React 19 `react-hooks/set-state-in-effect`:** Reading `localStorage` in `ThemeToggle` via `useSyncExternalStore` (with `"system"` server snapshot) avoids synchronous `setState` inside `useEffect` and prevents hydration mismatches.
+- **Dark-mode danger button contrast:** Adding `--danger-ink` (`#ffffff` light / `#151b0c` dark) ensures `bg-danger` buttons stay readable against `#ff7777` in dark mode without hard-coding hex values in components.
+- **`coverage/**` in ESLint:** Running `eslint` after `test:coverage` scans generated HTML report JS files unless `coverage/**` is added to `globalIgnores` in `eslint.config.mjs`.
+- **`jsdom@31.3.0` engine warning:** Warns about Node `v24.11.0` vs requested `^22.22.2 || ^24.15.0 || >=26.0.0`; non-blocking and all jsdom tests pass.
 
 ## Future ideas (not in v1)
 

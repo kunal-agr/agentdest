@@ -65,9 +65,9 @@ Overview:
 **Goal:** a complete TODO UI that works with no AI, backed by Phase 1a APIs.
 **Covers:** FR-UI-001 to 007, FR-UI-009.
 
-- [ ] UI: TaskList, TaskItem, TaskForm, TaskFilters with SWR; loading, empty, error states
-- [ ] Light/dark theme (default follows system preference; user can switch) using semantic tokens from `docs/DESIGN.md`
-- [ ] Delete confirmation dialog; overdue highlight; responsive layout
+- [x] UI: TaskList, TaskItem, TaskForm, TaskFilters with SWR; loading, empty, error states
+- [x] Light/dark theme (default follows system preference; user can switch) using semantic tokens from `docs/DESIGN.md`
+- [x] Delete confirmation dialog; overdue highlight; responsive layout
 
 **Done when:** the UI can create, edit, filter, complete and delete tasks; light/dark theme works; no agent code exists yet.
 

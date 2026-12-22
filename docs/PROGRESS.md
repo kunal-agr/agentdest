@@ -9,7 +9,7 @@ Update this file at the end of every session (`bye boss`).
 |---|---|---|
 | 0 | Foundation | Complete |
 | 1a | Classic CRUD backend | Complete |
-| 1b | Classic UI | Not started |
+| 1b | Classic UI | Complete |
 | 1X | Optional extensions | Not started (optional) |
 | 1.5 | Google OAuth & rate limits | Not started |
 | 2 | Model integration | Not started |
@@ -23,7 +23,8 @@ Update this file at the end of every session (`bye boss`).
 ## Notes
 
 - **Phase 0 complete:** All checklist items in `docs/PHASES.md` are ticked (`[x]`).
-- **Phase 1a complete:** All Phase 1a checklist items in `docs/PHASES.md` are ticked (`[x]`). Phase 1 was split into `1a` (backend) and `1b` (UI); optional extensions renamed from `1B` to `1X`.
-- Verified passing: `npm run lint`, `npm run typecheck`, `npm run test` (12/12), `npm run test:integration` (12/12 against `todoagent_test`).
-- Exact installed package versions are recorded in `README.md`.
-- No `git commit` was run during Phases 0 or 1a.
+- **Phase 1a complete:** All Phase 1a checklist items in `docs/PHASES.md` are ticked (`[x]`).
+- **Phase 1b complete:** All Phase 1b checklist items in `docs/PHASES.md` are ticked (`[x]`).
+- Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (27/27; `src/services/task.service.ts` 100% lines / 91.66% branches, threshold 80% lines), `npm run test:integration` (12/12 against `todoagent_test`).
+- Automated browser visual check did not run (Chrome remote debugging `DevToolsActivePort` not active); recommended manual spot-check at 360/768/1024/1440 px in light and dark themes.
+- No `git commit` was run during Phases 0, 1a, or 1b.

@@ -9,7 +9,18 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts", "tests/agent/**/*.test.ts"],
+    include: ["tests/unit/**/*.test.{ts,tsx}", "tests/agent/**/*.test.{ts,tsx}"],
+    setupFiles: ["tests/unit/setup.ts"],
     clearMocks: true,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "html"],
+      include: ["src/services/**/*.ts"],
+      thresholds: {
+        "src/services/**/*.ts": {
+          lines: 80,
+        },
+      },
+    },
   },
 });
