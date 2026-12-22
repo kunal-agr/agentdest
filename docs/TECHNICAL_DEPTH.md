@@ -16,10 +16,14 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Rate limits | `RATE_LIMIT_PER_MINUTE` + `DAILY_MESSAGE_CAP` on `/api/chat` only | Protects shared Gemini API key while Classic CRUD stays unaffected (`FR-LIMIT-001`..`003`) |
 | UI mode | Single-page Classic / Agent toggle (one mode visible at a time) | Simpler responsive layout; revalidates Classic task list on switch back |
 | Design tokens | Semantic CSS custom properties (`docs/DESIGN.md`) | Light/dark theme (`FR-UI-009`) wired to installed Tailwind version in Phase 0 |
+| TypeScript pin | `typescript` pinned to `6.0.3` | `eslint-config-next@16.5.3` declares `peerOptional typescript@">=4.8.4 <6.1.0"`, whereas `typescript@latest` resolved to `7.1.2` |
 
 ## Learnings
 
-- (To be populated starting in Phase 0 as implementation reveals lessons and gotchas.)
+- **Lazy DB pool init:** Keeping `resolveDatabaseUrl()` and `assertNotDevDatabase()` in a side-effect-free `src/db/url.ts` and initializing the `pg` Pool lazily inside `getDb()` prevents hoisted ES imports (such as in `scripts/migrate-test.ts`) from failing before `dotenv.config({ path: ".env.local" })` runs, and avoids requiring DB env vars during Next.js static builds.
+- **ESLint health route exception:** `src/app/api/health/route.ts` is explicitly exempted in `eslint.config.mjs` from the `no-restricted-imports` rule blocking `@/db/*`, so every other route handler stays strictly layered behind services.
+- **Vitest 5 config warning:** Vitest `5.1.2` warns about ESM syntax in `vitest.config.ts` / `vitest.integration.config.ts` when `package.json` lacks `"type": "module"`. Non-blocking for Phase 0.
+- **Windows Next.js 16 Turbopack:** `next build` creates a junction point inside `.next/node_modules` for `pg`, which requires running outside restricted sandboxes on Windows.
 
 ## Future ideas (not in v1)
 

@@ -27,16 +27,16 @@ Overview:
 **Goal:** a clean, running skeleton with database and tests.
 **Covers:** NFR-PORT-001, NFR-MAINT-001, health endpoint.
 
-- [ ] Create Next.js app (App Router, TypeScript strict, Tailwind) with the folder structure from `ARCHITECTURE.md` (empty folders may contain a `.gitkeep`)
-- [ ] ESLint, Prettier, `typecheck` script; import-restriction rule for layer boundaries
-- [ ] `lib/env.ts` with Zod validation; `.env.example`; `.env.local` ignored by git
-- [ ] Create databases `todoagent_dev` and `todoagent_test` (documented in README)
-- [ ] Drizzle setup: `db/client.ts`, `db/schema.ts` with `tasks`, `drizzle.config.ts`
-- [ ] First migration generated and applied (`db:generate`, `db:migrate`)
-- [ ] `lib/errors.ts`, `lib/http.ts`, `lib/logger.ts`, `lib/current-user.ts`
-- [ ] `GET /api/health` returns app + database status
-- [ ] Vitest configured: `test`, `test:integration`; one sample test each
-- [ ] README: prerequisites, setup, scripts, versions table filled with the installed versions
+- [x] Create Next.js app (App Router, TypeScript strict, Tailwind) with the folder structure from `ARCHITECTURE.md` (empty folders may contain a `.gitkeep`)
+- [x] ESLint, Prettier, `typecheck` script; import-restriction rule for layer boundaries
+- [x] `lib/env.ts` with Zod validation; `.env.example`; `.env.local` ignored by git
+- [x] Create databases `todoagent_dev` and `todoagent_test` (documented in README)
+- [x] Drizzle setup: `db/client.ts`, `db/schema.ts` with `tasks`, `drizzle.config.ts`
+- [x] First migration generated and applied (`db:generate`, `db:migrate`, `db:migrate:test`)
+- [x] `lib/errors.ts`, `lib/http.ts`, `lib/logger.ts`, `lib/current-user.ts`
+- [x] `GET /api/health` returns app + database status
+- [x] Vitest configured: `test`, `test:integration`; one sample test each
+- [x] README: prerequisites, setup, scripts, versions table filled with the installed versions
 
 **Done when:** `npm run dev` serves the app; `/api/health` shows DB connected; `lint`, `typecheck`, `test`, `test:integration` all pass.
 

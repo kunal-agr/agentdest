@@ -7,7 +7,7 @@ Update this file at the end of every session (`bye boss`).
 
 | Phase | Name | Status |
 |---|---|---|
-| 0 | Foundation | Not started |
+| 0 | Foundation | Complete |
 | 1 | Classic CRUD + UI | Not started |
 | 1B | Optional extensions | Not started (optional) |
 | 1.5 | Google OAuth & rate limits | Not started |
@@ -21,6 +21,7 @@ Update this file at the end of every session (`bye boss`).
 
 ## Notes
 
-- Docs-only alignment session completed prior to Phase 0.
-- No phase checklist items in `docs/PHASES.md` are ticked yet.
-- Exact installed package versions will be recorded in `README.md` at the end of Phase 0.
+- **Phase 0 complete:** All checklist items in `docs/PHASES.md` are ticked (`[x]`).
+- Verified passing: `npm run lint`, `npm run typecheck`, `npm run test` (3/3), `npm run test:integration` (1/1), `npm run build`, `npm run db:generate`, `npm run db:migrate`, `npm run db:migrate:test`.
+- Exact installed package versions are recorded in `README.md`.
+- No `git commit` was run during Phase 0.

@@ -126,3 +126,11 @@ Dependency direction: `app/api` -> `services` -> `repositories` -> `db`.
 - Never trust model-provided identifiers for authorization.
 - Never skip validation "because the model will send correct data".
 - Never run destructive DB commands (drop, truncate, reset) on `todoagent_dev` without explicit approval.
+
+## Secrets access (strict, no exceptions)
+- Never open, read, cat, grep, search, print, copy or summarize any `.env*` file except `.env.example`. This includes `.env.local`, `.env.test` and similar.
+- Never print, log, echo or write connection strings, passwords, API keys, tokens or `AUTH_SECRET` in any output, command, test, doc, commit message or chat reply.
+- Scripts and the app may load `.env.local` themselves through `dotenv` or Next.js. The agent must not read the file to check it. To diagnose a config problem, use error messages (and redact any credential in them) and ask the user to check the value.
+- Never ask the user to paste a secret into chat. If a secret appears in any output, stop, tell the user, and treat it as leaked (rotate it).
+- If an error message contains a connection string or key, quote only the error code and the non-secret part.
+- Never commit `.env*` except `.env.example`. Check `git status` before any commit suggestion.

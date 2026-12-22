@@ -16,7 +16,7 @@ Scope: local development first, written so it still holds when auth and deployme
 | T3 | **Cross-user or cross-conversation data access** | Every repository query includes `user_id`; conversation ids are checked against the user; "not found" is returned for foreign ids (no information leak) | Isolation tests |
 | T4 | **Model lies about results** ("done!" after a failure) | Tool envelope `ok` flag; prompt rule; evals with forced failures | Honesty tests |
 | T5 | **Runaway cost or infinite loop** | `MAX_AGENT_STEPS`, `MAX_HISTORY_MESSAGES`, `MAX_OUTPUT_TOKENS`, request timeout; token usage logged | Step-limit test |
-| T6 | **API key leakage** | Keys only in `.env.local`; `.env*` git-ignored except `.env.example`; env validated at startup; never logged; never sent to the client (no `NEXT_PUBLIC_` for secrets) | Review checklist; grep in CI later |
+| T6 | **API key leakage** | Keys only in `.env.local`; `.env*` git-ignored except `.env.example`; env validated at startup; never logged; never sent to the client (no `NEXT_PUBLIC_` for secrets). Agents must follow the strict **Secrets access** rules in `AGENTS.md`. | Review checklist; grep in CI later |
 | T7 | **Information disclosure through errors** | One error handler; generic messages for INTERNAL and MODEL_UNAVAILABLE; details only in server logs | Error-handling tests |
 | T8 | **SQL injection** | Drizzle parameterized queries; no string-built SQL | Code review |
 | T9 | **XSS through model or task text** | Render as text or sanitized markdown; no `dangerouslySetInnerHTML` for model/user content | Component tests |

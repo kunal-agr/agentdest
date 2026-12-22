@@ -9,7 +9,7 @@ The TODO domain is a vehicle for learning how an AI agent works internally.
 
 ## Status
 
-Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **0 (not started)**.
+Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **0 (complete)**.
 
 ## Documentation
 
@@ -48,9 +48,10 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **0 (not st
    ```bash
    cp .env.example .env.local
    ```
-4. Apply migrations:
+4. Apply migrations (dev and test databases):
    ```bash
    npm run db:migrate
+   npm run db:migrate:test
    ```
 5. Start the app:
    ```bash
@@ -66,9 +67,9 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **0 (not st
 | `npm run build` | Production build |
 | `npm run lint` / `npm run typecheck` | Static checks |
 | `npm run test` | Unit, mocked-agent tests (no network) |
-| `npm run test:integration` | Tests against `todoagent_test` |
+| `npm run test:integration` | Tests against `todoagent_test` (refuses to run against `todoagent_dev`) |
 | `npm run test:live` | Real model calls (manual, costs money) |
-| `npm run db:generate` / `db:migrate` / `db:studio` | Database migrations and viewer |
+| `npm run db:generate` / `db:migrate` / `db:migrate:test` / `db:studio` | Database migrations (dev & test) and viewer |
 | `npm run agent:cli` | Run the agent in the terminal and print each step (Phase 3) |
 
 ## Environment variables
@@ -81,12 +82,21 @@ Fill this in at the end of Phase 0 with the installed versions.
 
 | Tool | Version |
 |---|---|
-| Node.js | |
-| Next.js | |
-| TypeScript | |
-| AI SDK (`ai`) | |
-| Drizzle ORM | |
-| PostgreSQL | |
+| Node.js | 24.11.0 |
+| npm | 11.6.1 |
+| Next.js | 16.5.3 |
+| React | 19.3.1 |
+| Tailwind CSS | 4.3.5 |
+| TypeScript | 6.0.3 |
+| Drizzle ORM | 0.45.4 |
+| drizzle-kit | 0.31.11 |
+| pg | 8.23.1 |
+| Zod | 4.6.7 |
+| Vitest | 5.1.2 |
+| ESLint | 10.17.0 |
+| Prettier | 3.10.3 |
+| AI SDK (`ai`) | (Phase 2) |
+| PostgreSQL | 19 (local install) |
 
 ## Troubleshooting
 
