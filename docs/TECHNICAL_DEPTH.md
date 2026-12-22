@@ -17,6 +17,9 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | UI mode | Single-page Classic / Agent toggle (one mode visible at a time) | Simpler responsive layout; revalidates Classic task list on switch back |
 | Design tokens | Semantic CSS custom properties (`docs/DESIGN.md`) | Light/dark theme (`FR-UI-009`) wired to installed Tailwind version in Phase 0 |
 | TypeScript pin | `typescript` pinned to `6.0.3` | `eslint-config-next@16.5.3` declares `peerOptional typescript@">=4.8.4 <6.1.0"`, whereas `typescript@latest` resolved to `7.1.2` |
+| Phase 1 split | Phase 1 split into `1a` (backend) and `1b` (UI); optional extensions renamed `1B` → `1X` | Keeps sessions focused and avoids naming clashes |
+| Bulk delete safety | `TaskService.bulkDelete` has no REST route or direct agent tool | Only Phase 6 `ConfirmationService` may call it after explicit user confirmation (`FR-TOOL-007`) |
+| Invalid ID vs missing | Invalid UUID returns `400 VALIDATION_ERROR`; valid UUID missing or foreign returns `404 NOT_FOUND` | Distinguishes bad client syntax from missing/unauthorized resources without leaking existence |
 
 ## Learnings
 
@@ -24,6 +27,9 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **ESLint health route exception:** `src/app/api/health/route.ts` is explicitly exempted in `eslint.config.mjs` from the `no-restricted-imports` rule blocking `@/db/*`, so every other route handler stays strictly layered behind services.
 - **Vitest 5 config warning:** Vitest `5.1.2` warns about ESM syntax in `vitest.config.ts` / `vitest.integration.config.ts` when `package.json` lacks `"type": "module"`. Non-blocking for Phase 0.
 - **Windows Next.js 16 Turbopack:** `next build` creates a junction point inside `.next/node_modules` for `pg`, which requires running outside restricted sandboxes on Windows.
+- **Postgres access in sandbox:** `npm run test:integration` hits `connect ETIMEDOUT 127.0.0.1:5432` inside the standard sandbox; run it with sandbox bypass when needed for localhost PostgreSQL.
+- **Explicit SQL ordering & escaping:** Using `sql` `CASE` for priority (`LOW < MEDIUM < HIGH`), `NULLS LAST` for `dueDate`, and `ESCAPE '\'` after escaping `\`, `%`, and `_` in `q` search makes filter/sort behavior deterministic regardless of Postgres defaults.
+- **Zod v4 service input typing:** Typing `TaskService` method inputs with `z.input<typeof schema>` lets internal callers omit fields with defaults (like `priority`) while still running `.parse()` at runtime.
 
 ## Future ideas (not in v1)
 

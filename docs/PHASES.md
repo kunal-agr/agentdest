@@ -9,8 +9,9 @@ Overview:
 | Phase | Name | Result |
 |---|---|---|
 | 0 | Foundation | Project runs, DB connected, tests run |
-| 1 | Classic CRUD + UI | Full TODO app without any AI |
-| 1B | Optional extensions | Chosen extras only (`FR-EXT-001`, `FR-EXT-006` not in v1) |
+| 1a | Classic CRUD backend | Validation, repo, service, `/api/tasks*`, tests, `API.md` |
+| 1b | Classic UI | Full TODO UI without any AI (`FR-UI-001` to `007`, `009`) |
+| 1X | Optional extensions | Chosen extras only (`FR-EXT-001`, `FR-EXT-006` not in v1) |
 | 1.5 | Google OAuth & rate limits | Auth.js Google sign-in, DB sessions, `/api/chat` limits |
 | 2 | Model integration | Streaming chat with Gemini (default), no tools |
 | 3 | Agent and tools | Tools per SRS 4.4 (incl. bulk), agent loop, CLI trace |
@@ -42,27 +43,37 @@ Overview:
 
 ---
 
-## Phase 1: Classic CRUD and UI
+## Phase 1a: Classic CRUD backend
 
-**Goal:** a complete TODO app that works with no AI.
-**Covers:** FR-TASK-001 to 010, FR-UI-001 to 007, FR-UI-009.
+**Goal:** complete, tested, user-scoped task CRUD backend and REST API with no UI and no AI.
+**Covers:** FR-TASK-001 to 010, FR-TOOL-005 and FR-TOOL-006 (service level).
 
-- [ ] `validation/task.schema.ts` (create, update, list-query schemas)
-- [ ] `task.repository.ts` (all queries scoped by `user_id`)
-- [ ] `task.service.ts` (create, list, getById, update, delete, complete, getPending)
-- [ ] Route handlers: `/api/tasks`, `/api/tasks/[id]`, `/api/tasks/[id]/complete`
-- [ ] Unit tests for the service (repository mocked), integration tests for the repository and routes
-- [ ] Isolation test (FR-TASK-010) using two different user ids
-- [ ] UI: TaskList, TaskItem, TaskForm, TaskFilters with SWR; loading, empty, error states
-- [ ] Light/dark theme (default follows system preference; user can switch) using semantic tokens from `docs/DESIGN.md`
-- [ ] Delete confirmation dialog; overdue highlight; responsive layout
-- [ ] `docs/API.md` created from the final endpoints
+- [x] `validation/task.schema.ts` (create, update, list-query, bulk schemas)
+- [x] `task.repository.ts` (all queries scoped by `user_id`; transactional bulk methods)
+- [x] `task.service.ts` (create, list, getById, update, delete, complete, getPending, bulkCreate, bulkUpdate, bulkDelete)
+- [x] Route handlers: `/api/tasks`, `/api/tasks/[id]`, `/api/tasks/[id]/complete`
+- [x] Unit tests for the service (repository mocked), integration tests for the repository and routes against `todoagent_test`
+- [x] Isolation test (FR-TASK-010) using two different user ids
+- [x] `docs/API.md` created from the final endpoints
 
-**Done when:** every FR-TASK acceptance criterion passes in tests; the UI can create, edit, filter, complete and delete tasks; light/dark theme works; no agent code exists yet.
+**Done when:** every FR-TASK acceptance criterion and service-level bulk requirement passes in tests; `lint`, `typecheck`, `test`, and `test:integration` pass; no UI or agent code exists yet.
 
 ---
 
-## Phase 1B: Optional extensions (only if wanted)
+## Phase 1b: Classic UI
+
+**Goal:** a complete TODO UI that works with no AI, backed by Phase 1a APIs.
+**Covers:** FR-UI-001 to 007, FR-UI-009.
+
+- [ ] UI: TaskList, TaskItem, TaskForm, TaskFilters with SWR; loading, empty, error states
+- [ ] Light/dark theme (default follows system preference; user can switch) using semantic tokens from `docs/DESIGN.md`
+- [ ] Delete confirmation dialog; overdue highlight; responsive layout
+
+**Done when:** the UI can create, edit, filter, complete and delete tasks; light/dark theme works; no agent code exists yet.
+
+---
+
+## Phase 1X: Optional extensions (only if wanted)
 
 Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR-EXT-006` (recurring tasks) are **not in v1**, and reminders are not planned for v1. Each chosen item needs: schema migration, service + API, UI, tests, and an update to the SRS table. Skip this phase entirely if you want to reach the agent sooner.
 

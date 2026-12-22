@@ -5,27 +5,25 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 0 (complete)
-- **Next step:** Begin Phase 1 (Classic CRUD + UI) — start a new session with `hello boss`, show the Phase 1 implementation plan, and wait for approval before writing code.
+- **Current phase:** 1a (complete)
+- **Next step:** Begin Phase 1b (Classic UI) — start a new session with `hello boss`, read `docs/DESIGN.md`, show the Phase 1b implementation plan, and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 0 (Foundation)** end to end:
-  - Installed current stable dependencies (`next@16.5.3`, `react@19.3.1`, `tailwindcss@4.3.5`, `typescript@6.0.3` pinned for `eslint-config-next@16.5.3` peer compatibility, `drizzle-orm@0.45.4`, `drizzle-kit@0.31.11`, `pg@8.23.1`, `zod@4.6.7`, `vitest@5.1.2`, `eslint@10.17.0`, `prettier@3.10.3`, `tsx@4.23.16`, `dotenv@18.0.10`).
-  - Created the normative folder structure from `docs/ARCHITECTURE.md` section 4 (empty folders use `.gitkeep`).
-  - Added ESLint flat config (`eslint.config.mjs`) with `no-restricted-imports` layer-boundary rules, Prettier config, `tsconfig.json` (strict), `postcss.config.mjs`, and Windows-safe npm scripts in `package.json`.
-  - Wired `docs/DESIGN.md` semantic color/font/radius tokens into `src/app/globals.css` using Tailwind CSS v4 `@theme inline`.
-  - Added `src/lib/env.ts` (Zod), `src/lib/errors.ts`, `src/lib/logger.ts`, `src/lib/http.ts`, `src/lib/current-user.ts` (stub returning `'local-user'`).
-  - Added `src/db/schema.ts` (`tasks` table + `task_priority` enum + 2 indexes), `src/db/url.ts` (`assertNotDevDatabase` guard + `resolveDatabaseUrl`), `src/db/client.ts` (lazy pool init), `drizzle.config.ts`, and `scripts/migrate-test.ts`.
-  - Generated and applied initial migration `drizzle/0000_skinny_hellcat.sql` to both `todoagent_dev` and `todoagent_test`.
-  - Added `GET /api/health`, Vitest configs (`vitest.config.ts`, `vitest.integration.config.ts`), unit test (`tests/unit/foundation.test.ts`), and integration test (`tests/integration/health.test.ts`).
-  - Updated `README.md` with exact installed versions and setup instructions; ticked all Phase 0 checkboxes in `docs/PHASES.md`.
-  - Added strict **Secrets access** rules to `AGENTS.md` and referenced them from `T6` in `docs/SECURITY.md`.
-  - Verified `npm run lint`, `npm run typecheck`, `npm run test` (3/3), `npm run test:integration` (1/1), and `npm run build` all pass.
+- Completed **Phase 1a (Classic CRUD backend)** end to end (no UI, no AI, no new dependencies, no DB migration needed):
+  - Split Phase 1 into **Phase 1a: Classic CRUD backend** and **Phase 1b: Classic UI** in `docs/PHASES.md` and `docs/PROGRESS.md`; renamed optional extensions phase `1B` → `1X` across `docs/PHASES.md`, `docs/PROGRESS.md`, and `docs/SRS.md`.
+  - Added `src/validation/task.schema.ts` with Zod v4 schemas for create, update (rejecting empty body), list query, UUID id, and bulk create/update/delete (max 50, `FR-TOOL-005`).
+  - Added `src/repositories/task.repository.ts` with `TaskRepository` interface + `DrizzleTaskRepository`: every query scoped by `user_id` (`FR-TASK-010`), explicit `updatedAt` on every update, escaped `%`/`_`/`\` in `q` search (`ESCAPE '\'`), explicit `LOW < MEDIUM < HIGH` priority sort, `dueDate` sort with `NULLS LAST`, and transactional `bulkCreate`/`bulkUpdate`/`bulkDelete` (`FR-TOOL-006`). `bulkUpdate` throws `NotFoundError` to roll back the whole transaction if any id is missing or foreign.
+  - Added `src/services/task.service.ts` with `create`, `list`, `getById`, `update`, `delete`, `complete` (idempotent), `getPending`, and bulk methods (`bulkDelete` documented for Phase 6 `ConfirmationService` only, `FR-TOOL-007`).
+  - Added `parseJsonBody()` helper in `src/lib/http.ts` and thin route handlers `/api/tasks`, `/api/tasks/[id]`, and `/api/tasks/[id]/complete` wrapped in `handleRoute()`.
+  - Added unit tests (`tests/unit/task.service.test.ts`, 9 tests) and integration tests (`tests/integration/task.repository.test.ts`, 6 tests; `tests/integration/tasks.api.test.ts`, 5 tests), with `assertNotDevDatabase` guards before cleaning `tasks` in `todoagent_test`.
+  - Created `docs/API.md` documenting all endpoints, query parameters, error envelope, invalid UUID (`400 VALIDATION_ERROR`) vs missing/foreign id (`404 NOT_FOUND`), and service-only bulk methods (`FR-TOOL-007`).
+  - Verified `npm run lint`, `npm run typecheck`, `npm run test` (12/12), and `npm run test:integration` (12/12) all pass.
   - No `git commit` was run (user will commit manually).
+- Previously completed **Phase 0 (Foundation)** end to end.
 
 ## Open items for upcoming phases
 
-- **Phase 1:** Build `validation/task.schema.ts`, `task.repository.ts`, `task.service.ts`, `/api/tasks*` routes, SWR Classic UI with light/dark theme (`docs/DESIGN.md`), unit/integration/isolation tests, and `docs/API.md`.
+- **Phase 1b:** Read `docs/DESIGN.md` first. Build SWR Classic UI (`TaskList`, `TaskItem`, `TaskForm`, `TaskFilters`), loading/empty/error states, delete confirmation dialog, overdue highlight, responsive layout, and light/dark theme using semantic tokens.
 - **Phase 1.5:** Decide rate-limit / daily-cap storage (DB table vs in-memory) in the Phase 1.5 plan.
 - **Phase 2:** Verify the current Gemini model that supports tool calling and free-tier limits; set `AI_MODEL` in `.env.local`.
