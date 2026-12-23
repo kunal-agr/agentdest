@@ -17,7 +17,8 @@ Overview:
 | 3a | Agent tools | Tools per SRS 4.4 (incl. bulk), envelope, validation, delete stubs |
 | 3b | Agent loop and CLI | `MAX_AGENT_STEPS` loop, CLI trace, mocked-model loop tests |
 | 4 | Chat panel and natural-language CRUD | Classic / Agent toggle and chat UI |
-| 5 | Conversation memory | Persistent, isolated conversations and follow-ups |
+| 5a | Conversation backend | Persistent, isolated conversations, history window, and APIs |
+| 5b | Conversation sidebar UI | Sidebar for new, switch, rename, and delete with confirmation |
 | 6 | Multi-step, safety, hardening | Single & bulk confirmations, trace, evals, limits |
 | 7 | Voice | Mic input and optional speak-back |
 | 8 | Deployment | Vercel + hosted Postgres (no Dockerfile / vercel.json unless needed) |
@@ -164,20 +165,34 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 
 ---
 
-## Phase 5: Conversation memory
+## Phase 5a: Conversation backend
 
-**Goal:** persistent, isolated conversations with follow-ups.
-**Covers:** FR-CONV-001 to 007, FR-CHAT-005.
+**Goal:** persistent, isolated conversations, server-owned history, and safe history window (no sidebar UI yet).
+**Covers:** FR-CONV-001 to 007 (backend/API), FR-AGENT-001.
 
-- [ ] Migration: `conversations`, `messages`
-- [ ] `conversation.repository.ts`, `conversation.service.ts`
-- [ ] Endpoints: `/api/conversations`, `/api/conversations/[id]`
-- [ ] `/api/chat` loads history from the database, stores user and assistant messages (with tool parts)
-- [ ] History window (`MAX_HISTORY_MESSAGES`)
+- [x] Fix flaky parallel integration test collision (`fileParallelism: false` in `vitest.integration.config.ts`)
+- [x] Migration: `conversations`, `messages` (`parts` JSONB, `role` enum `user`/`assistant`, `ON DELETE CASCADE`)
+- [x] `conversation.repository.ts`, `conversation.service.ts` (create, list newest activity first with default limit 50, get with messages, rename, delete, append messages, title from first message)
+- [x] Endpoints: `/api/conversations` (`GET`, `POST`), `/api/conversations/[id]` (`GET`, `PATCH`, `DELETE`)
+- [x] `/api/chat` takes `{ conversationId?, message }` (rate limit before create), loads history from DB, stores user and assistant messages (with tool parts and early-stop/error note so no consecutive user turns occur)
+- [x] History window (`MAX_HISTORY_MESSAGES`) never splits a tool call from its tool result
+- [x] Minimal `ChatPanel` transport update to send only `{ conversationId?, message }` and capture `x-conversation-id`
+- [x] Tests: follow-up context, two conversations stay separate, other user's conversation id rejected, cascade delete, history window, persisted tool parts round trip, rate limit before create, early-end persistence
+
+**Done when:** follow-up messages work via DB-persisted history; client-sent history is rejected; all tests pass serially on `todoagent_test`.
+
+---
+
+## Phase 5b: Conversation sidebar UI
+
+**Goal:** conversation sidebar UI for managing persistent conversations.
+**Covers:** FR-CHAT-005, FR-CONV-007 (UI delete confirmation).
+
 - [ ] Sidebar: new, switch, rename, delete (with confirmation)
-- [ ] Tests: follow-up context, two conversations stay separate, other user's conversation id rejected, cascade delete
+- [ ] Load selected conversation history on switch and reload
+- [ ] Component tests for sidebar and delete confirmation
 
-**Done when:** "add task call mom" then "make it high priority" works in one conversation; reload keeps history; a second conversation has no knowledge of the first.
+**Done when:** users can create, switch, rename, and delete conversations from the UI; reload keeps history; a second conversation has no knowledge of the first.
 
 ---
 

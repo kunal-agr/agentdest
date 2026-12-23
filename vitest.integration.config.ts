@@ -13,5 +13,6 @@ export default defineConfig({
     setupFiles: ["tests/integration/setup.ts"],
     clearMocks: true,
     pool: "forks",
+    fileParallelism: false,
   },
 });

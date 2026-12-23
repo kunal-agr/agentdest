@@ -19,11 +19,12 @@ todo-agent/
 ├── postcss.config.mjs                PostCSS config with @tailwindcss/postcss (Tailwind v4)
 ├── tsconfig.json                     Strict TypeScript config with @/* -> ./src/*
 ├── vitest.config.ts                  Unit/component/agent tests + v8 coverage (80% lines threshold on src/services/**)
-├── vitest.integration.config.ts      Integration tests config (runs setup.ts against DATABASE_URL_TEST)
+├── vitest.integration.config.ts      Integration tests config (fileParallelism: false, setup.ts against DATABASE_URL_TEST)
 ├── vitest.live.config.ts             Manual live model smoke tests config (tests/live/**)
 ├── drizzle/
 │   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
-│   └── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
+│   ├── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
+│   └── 0002_cute_terrax.sql          Phase 5a: message_role enum, conversations, messages (JSONB parts, ON DELETE CASCADE)
 ├── scripts/
 │   ├── agent-cli.ts                  CLI runner against todoagent_dev (--user <users.id>, full step trace & tokens)
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST
@@ -31,7 +32,10 @@ todo-agent/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── auth/[...nextauth]/route.ts  Auth.js Google OAuth handlers (GET/POST, lazy init)
-│   │   │   ├── chat/route.ts         POST /api/chat (auth, validate, model config check, rate limit, SSE stream)
+│   │   │   ├── chat/route.ts         POST /api/chat (auth, validate, model config, rate limit, DB history/persistence, SSE stream)
+│   │   │   ├── conversations/
+│   │   │   │   ├── route.ts          GET /api/conversations (newest first, limit 50), POST /api/conversations
+│   │   │   │   └── [id]/route.ts     GET/PATCH/DELETE /api/conversations/:id
 │   │   │   ├── health/route.ts       GET /api/health (returns app + database connectivity status)
 │   │   │   └── tasks/
 │   │   │       ├── route.ts          GET /api/tasks (list/filter/sort), POST /api/tasks (create)
@@ -45,7 +49,7 @@ todo-agent/
 │   │   └── page.tsx                  Dynamic Server Component: auth guard (/login redirect) + APP_TIMEZONE -> WorkspaceShell
 │   ├── db/
 │   │   ├── client.ts                 Lazy Drizzle + pg Pool client, health check, pool close helper
-│   │   ├── schema.ts                 Drizzle schema (tasks, users, accounts, sessions, verification_tokens, chat_usage_events)
+│   │   ├── schema.ts                 Drizzle schema (tasks, users, accounts, sessions, verification_tokens, chat_usage_events, conversations, messages)
 │   │   └── url.ts                    resolveDatabaseUrl(), assertNotDevDatabase(), assertDevDatabase() guards
 │   ├── lib/
 │   │   ├── auth.ts                   Lazy Auth.js v5 config (DrizzleAdapter, Google provider, DB sessions)
@@ -102,11 +106,14 @@ todo-agent/
 │   │       ├── ModeToggle.tsx        Classic/Agent segmented toggle (aria-pressed, arrow keys, localStorage helpers)
 │   │       └── ThemeToggle.tsx       System/Light/Dark toggle via useSyncExternalStore
 │   ├── repositories/
+│   │   ├── conversation.repository.ts ConversationRepository interface + Drizzle impl (user_id scoped, atomic append + updated_at)
 │   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, transactional bulk)
 │   ├── services/
+│   │   ├── conversation.service.ts   ConversationService, deriveTitleFromMessage, sanitizeMessagePartsForModel, trimMessagesSafely
 │   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
 │   └── validation/
-│       ├── chat.schema.ts            Untrusted chat request schema (discriminated user/assistant, strip non-text assistant parts)
+│       ├── chat.schema.ts            Strict { conversationId?, message } schema (rejects client history/userId)
+│       ├── conversation.schema.ts    UUID, create, rename, and list pagination (default limit 50, max 100) schemas
 │       └── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
 ├── tests/
 │   ├── agent/
@@ -117,6 +124,8 @@ todo-agent/
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
+│   │   ├── conversation.repository.test.ts  Repo tests: isolation, updated_at ordering, JSONB tool round trip, cascade delete
+│   │   ├── conversations.api.test.ts Route tests: 401, CRUD, cascade delete, two-user 404 isolation, invalid UUID 400
 │   │   ├── health.test.ts            Integration test verifying /api/health + tasks query on todoagent_test
 │   │   ├── rate-limit.test.ts        DB rate limiter concurrency (advisory lock) and cleanup tests
 │   │   ├── setup.ts                  Loads .env.local, enforces assertNotDevDatabase(), sets DATABASE_URL
@@ -126,6 +135,7 @@ todo-agent/
 │   └── unit/
 │       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests (incl. details shape)
 │       ├── chat-components.test.tsx  ChatPanel, ToolCallCard, MarkdownMessage, ModeToggle, WorkspaceShell, scroll helpers (real UIMessage shapes)
+│       ├── conversation.service.test.ts Unit tests: title truncation, safe history window, incomplete tool stripping, NotFoundError
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
@@ -136,7 +146,7 @@ todo-agent/
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b & 4 complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4 & 5a complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

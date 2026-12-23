@@ -5,12 +5,25 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 4 (complete)
-- **Next step:** Begin Phase 5 (Conversation memory) — start a new session with `hello boss`, show the Phase 5 implementation plan (`conversations` and `messages` migration, `conversation.repository.ts`, `conversation.service.ts`, `/api/conversations` & `/api/conversations/[id]`, `/api/chat` loading/storing history with `MAX_HISTORY_MESSAGES`, conversation sidebar with new/switch/rename/delete + confirmation, and isolation/cascade tests), and wait for approval before writing code.
+- **Current phase:** 5a (complete)
+- **Next step:** Begin Phase 5b (Conversation sidebar UI) — start a new session with `hello boss`, show the Phase 5b implementation plan (sidebar for new/switch/rename/delete with confirmation, loading selected conversation history on switch & reload, and component tests), and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 4 (Chat panel and natural-language CRUD)** end to end:
+- Completed **Phase 5a (Conversation backend and persistence)** end to end (no sidebar UI yet):
+  - Split Phase 5 in `docs/PHASES.md` and `docs/PROGRESS.md` into **Phase 5a: Conversation backend** (complete) and **Phase 5b: Conversation sidebar UI** (next).
+  - **Step 0 — Integration test stability:** Set `fileParallelism: false` in `vitest.integration.config.ts` so integration files run serially against `todoagent_test`, eliminating the parallel race caused by `task.repository.test.ts`'s unscoped `delete(tasks)`.
+  - Added `message_role` enum (`user`, `assistant`), `conversations` (index `(user_id, updated_at desc)`), and `messages` (`parts` JSONB, `ON DELETE CASCADE`, index `(conversation_id, created_at)`) in `src/db/schema.ts`. Generated and applied additive migration `drizzle/0002_cute_terrax.sql` to both `todoagent_dev` and `todoagent_test`.
+  - Created `src/validation/conversation.schema.ts` (`limit` default `50`, max `100`, `offset` default `0`) and tightened `src/validation/chat.schema.ts` to `z.strictObject({ conversationId?, message })` rejecting client-sent `messages`, assistant history, and `userId`.
+  - Created `src/repositories/conversation.repository.ts` (all queries `user_id`-scoped; atomic `appendMessage` + `updated_at` bump in one transaction) and `src/services/conversation.service.ts` (`deriveTitleFromMessage`, `ensureConversation`, `NotFoundError` for missing/foreign ids, `sanitizeMessagePartsForModel`, and `trimMessagesSafely` dropping incomplete tool parts and leading assistant turns so the window never starts mid-exchange or splits a tool call from its result).
+  - Created `src/app/api/conversations/route.ts` (`GET`, `POST`) and `src/app/api/conversations/[id]/route.ts` (`GET`, `PATCH`, `DELETE`).
+  - Updated `src/app/api/chat/route.ts` order to **auth → validate → model config → rate limit → verify/create conversation → load DB history → persist user message → stream → persist assistant message on finish**, returning `x-conversation-id`.
+  - Updated `src/agent/run-agent.ts` with `AssistantPartsCollector` and an exactly-once `onFinish` callback. On Stop/abort or mid-stream provider error, persists partial text + completed tool parts already streamed plus a short note (`ABORTED_ASSISTANT_NOTE` / `ERROR_ASSISTANT_NOTE`) so history never ends with two consecutive `user` turns.
+  - Updated `src/components/chat/ChatPanel.tsx` minimally: moved transport construction to `createChatTransport()` (React Compiler clean) to send only `{ conversationId?, message }` and capture `x-conversation-id` for follow-ups. No sidebar UI yet.
+  - Added `tests/unit/conversation.service.test.ts` (10 tests), `tests/integration/conversation.repository.test.ts` (4 tests), and `tests/integration/conversations.api.test.ts` (4 tests). Updated `tests/agent/model-and-prompts.test.ts` (15 tests) and `tests/agent/chat.route.test.ts` (14 tests).
+  - Measured 6-message conversation input estimate (3 turns with `createTask`, `updateTask`, and a 1-task `getAllTasks` output): ~`1,081` tokens (`564` system + `517` history, 4 chars/token estimate, excluding provider tool-schema overhead). Added tool-output compaction note to `docs/TECHNICAL_DEPTH.md`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (11 files, 114/114; `conversation.service.ts` 82.1% lines, `task.service.ts` 100% lines / 91.66% branches, all files 87.5% lines), and `npm run test:integration` (7 files, 25/25 serially on `todoagent_test`).
+- Previously completed **Phase 4 (Chat panel and natural-language CRUD)** end to end:
   - Installed exact `react-markdown@10.1.0` (no plugins, no `img` element, `http:`/`https:` links only with `target="_blank" rel="noopener noreferrer"`, no `dangerouslySetInnerHTML`).
   - Added safe `details: { reason, retryAfterSeconds, resetAt }` (no user id or internal counts) to `RateLimitedError` in `src/lib/errors.ts` and `src/lib/rate-limit.ts`.
   - Built `src/components/ui/ModeToggle.tsx` (`Classic` / `Agent`, `aria-pressed`, arrow-key navigation, `localStorage` persistence with `try/catch`), wired it into `src/components/ui/AppHeader.tsx`, and built `src/components/WorkspaceShell.tsx` using `useSyncExternalStore` (keeps both modes mounted via `hidden` so chat history and Classic filters survive toggles; revalidates `/api/tasks*` SWR cache on return to Classic and on successful mutating tool calls).
@@ -61,6 +74,5 @@ Update this file at the end of every session (`bye boss`).
 ## Open items for upcoming phases
 
 - **Manual check (optional before Phase 5):** Run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev` to inspect live step traces and token usage, and test the manual English/Hinglish prompts listed in `README.md` in Agent mode.
-- **Integration test cleanup:** Scope cleanup or set `fileParallelism: false` in `vitest.integration.config.ts` so `tests/integration/tools.integration.test.ts` does not flake under parallel workers.
-- **Phase 5:** Add persistent, isolated conversations (`conversations`, `messages`, `/api/conversations*`, history loading/saving in `/api/chat`, `MAX_HISTORY_MESSAGES`, and conversation sidebar).
+- **Phase 5b:** Add conversation sidebar UI (new, switch, rename, delete with confirmation), load selected conversation history on switch and reload, and add component tests.
 - **Phase 6:** Replace temporary delete prompt wording in `src/agent/prompts.ts` and neutral `"Waiting for confirmation"` note in `ToolCallCard.tsx` with `pending_actions` + `ConfirmationCard` (Confirm/Cancel buttons).

@@ -3,7 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, getToolName, isTextUIPart, isToolUIPart } from "ai";
 import { AlertCircle, LoaderCircle, MessageSquare, RotateCcw, Send, Square } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
@@ -95,8 +95,41 @@ export interface ChatPanelProps {
   onTasksMutated: () => void;
 }
 
+function createChatTransport() {
+  let activeConversationId: string | undefined;
+
+  return new DefaultChatTransport({
+    api: "/api/chat",
+    fetch: async (input, init) => {
+      const response = await fetch(input, init);
+      const returnedConversationId = response.headers.get("x-conversation-id");
+      if (returnedConversationId) {
+        activeConversationId = returnedConversationId;
+      }
+      return response;
+    },
+    prepareSendMessagesRequest: ({ messages }) => {
+      const lastUserMessage = [...messages].reverse().find((msg) => msg.role === "user");
+      const textParts = (lastUserMessage?.parts ?? [])
+        .filter(isTextUIPart)
+        .map((part) => ({ type: "text" as const, text: part.text }));
+
+      return {
+        body: {
+          ...(activeConversationId ? { conversationId: activeConversationId } : {}),
+          message: {
+            ...(lastUserMessage?.id ? { id: lastUserMessage.id } : {}),
+            role: "user" as const,
+            parts: textParts,
+          },
+        },
+      };
+    },
+  });
+}
+
 export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProps) {
-  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/chat" }), []);
+  const [transport] = useState(createChatTransport);
   const [input, setInput] = useState("");
   const [dailyCap, setDailyCap] = useState<{ message: string; resetAt?: string } | null>(null);
 

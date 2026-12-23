@@ -15,6 +15,13 @@
       "when": 1797957639142,
       "tag": "0001_unknown_wither",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798015861607,
+      "tag": "0002_cute_terrax",
+      "breakpoints": true
     }
   ]
 }

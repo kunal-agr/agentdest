@@ -11,6 +11,7 @@ import {
   type StepResult,
   type ToolSet,
   type UIMessage,
+  type UIMessageChunk,
 } from "ai";
 import type { AgentContext } from "@/agent/context";
 import { buildSystemPrompt } from "@/agent/prompts";
@@ -18,14 +19,20 @@ import { buildTaskTools } from "@/agent/tools";
 import { getEnv } from "@/lib/env";
 import { ModelUnavailableError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
+import {
+  sanitizeMessagePartsForModel,
+  trimMessagesSafely,
+} from "@/services/conversation.service";
 import type { TaskService } from "@/services/task.service";
-import type { ChatMessageInput } from "@/validation/chat.schema";
 
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
 
 export const FRIENDLY_PROVIDER_ERROR =
   "Sorry, I couldn't reach the AI service right now. Please try again in a moment.";
 export const FRIENDLY_TIMEOUT_ERROR = "The AI request timed out. Please try again.";
+export const ABORTED_ASSISTANT_NOTE = "Response stopped before finishing.";
+export const ERROR_ASSISTANT_NOTE =
+  "Sorry, I couldn't finish responding because of an error. Please try again.";
 
 function extractSafeStatusCode(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
@@ -119,8 +126,21 @@ export function buildStepLimitMessage<TOOLS extends ToolSet>(
   ].join("\n");
 }
 
+export interface AgentMessageInput {
+  id?: string;
+  role: "user" | "assistant";
+  parts: unknown[];
+}
+
+export type AgentStreamOutcome = "completed" | "aborted" | "error";
+
+export interface AgentStreamFinishEvent {
+  outcome: AgentStreamOutcome;
+  parts: unknown[];
+}
+
 export interface AgentRunOptions {
-  messages: ChatMessageInput[];
+  messages: AgentMessageInput[];
   model: LanguageModel;
   userId: string;
   conversationId?: string;
@@ -134,6 +154,133 @@ export interface AgentRunOptions {
   timeoutMs?: number;
   /** Optional TaskService override for deterministic unit/agent tests. */
   service?: TaskService;
+  /** Called exactly once when runAgentStream ends (normal finish, abort, or error). */
+  onFinish?: (event: AgentStreamFinishEvent) => Promise<void> | void;
+}
+
+class AssistantPartsCollector {
+  private readonly parts: Array<Record<string, unknown>> = [];
+  private readonly textIndexById = new Map<string, number>();
+  private readonly toolIndexByCallId = new Map<string, number>();
+  private readonly toolNameByCallId = new Map<string, string>();
+  sawError = false;
+  sawFinish = false;
+
+  record(chunk: UIMessageChunk): void {
+    switch (chunk.type) {
+      case "text-start": {
+        const idx = this.parts.length;
+        this.parts.push({ type: "text", text: "" });
+        this.textIndexById.set(chunk.id, idx);
+        break;
+      }
+      case "text-delta": {
+        const idx = this.textIndexById.get(chunk.id);
+        if (idx === undefined) {
+          const newIdx = this.parts.length;
+          this.parts.push({ type: "text", text: chunk.delta });
+          this.textIndexById.set(chunk.id, newIdx);
+        } else {
+          const existing = this.parts[idx]!;
+          existing.text = `${String(existing.text ?? "")}${chunk.delta}`;
+        }
+        break;
+      }
+      case "tool-input-start": {
+        this.toolNameByCallId.set(chunk.toolCallId, chunk.toolName);
+        break;
+      }
+      case "tool-input-available": {
+        this.toolNameByCallId.set(chunk.toolCallId, chunk.toolName);
+        const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
+        const part: Record<string, unknown> = {
+          type: chunk.dynamic ? "dynamic-tool" : `tool-${chunk.toolName}`,
+          toolCallId: chunk.toolCallId,
+          ...(chunk.dynamic ? { toolName: chunk.toolName } : {}),
+          state: "input-available",
+          input: chunk.input,
+        };
+        if (existingIdx !== undefined) {
+          this.parts[existingIdx] = part;
+        } else {
+          this.toolIndexByCallId.set(chunk.toolCallId, this.parts.length);
+          this.parts.push(part);
+        }
+        break;
+      }
+      case "tool-output-available": {
+        const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
+        const toolName = this.toolNameByCallId.get(chunk.toolCallId) ?? "unknown";
+        if (existingIdx !== undefined) {
+          const existing = this.parts[existingIdx]!;
+          this.parts[existingIdx] = {
+            ...existing,
+            state: "output-available",
+            output: chunk.output,
+          };
+        } else {
+          this.toolIndexByCallId.set(chunk.toolCallId, this.parts.length);
+          this.parts.push({
+            type: chunk.dynamic ? "dynamic-tool" : `tool-${toolName}`,
+            toolCallId: chunk.toolCallId,
+            ...(chunk.dynamic ? { toolName } : {}),
+            state: "output-available",
+            input: {},
+            output: chunk.output,
+          });
+        }
+        break;
+      }
+      case "tool-output-error": {
+        const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
+        const toolName = this.toolNameByCallId.get(chunk.toolCallId) ?? "unknown";
+        if (existingIdx !== undefined) {
+          const existing = this.parts[existingIdx]!;
+          this.parts[existingIdx] = {
+            ...existing,
+            state: "output-error",
+            errorText: chunk.errorText,
+          };
+        } else {
+          this.toolIndexByCallId.set(chunk.toolCallId, this.parts.length);
+          this.parts.push({
+            type: chunk.dynamic ? "dynamic-tool" : `tool-${toolName}`,
+            toolCallId: chunk.toolCallId,
+            ...(chunk.dynamic ? { toolName } : {}),
+            state: "output-error",
+            input: {},
+            errorText: chunk.errorText,
+          });
+        }
+        break;
+      }
+      case "error": {
+        this.sawError = true;
+        break;
+      }
+      case "finish": {
+        this.sawFinish = true;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  appendTextNote(text: string): void {
+    this.parts.push({ type: "text", text });
+  }
+
+  buildFinalParts(outcome: AgentStreamOutcome): unknown[] {
+    const clean = sanitizeMessagePartsForModel("assistant", this.parts);
+    if (outcome === "aborted") {
+      return [...clean, { type: "text", text: ABORTED_ASSISTANT_NOTE }];
+    }
+    if (outcome === "error") {
+      return [...clean, { type: "text", text: ERROR_ASSISTANT_NOTE }];
+    }
+    return clean;
+  }
 }
 
 async function prepareAgentRun(options: AgentRunOptions) {
@@ -151,13 +298,10 @@ async function prepareAgentRun(options: AgentRunOptions) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS;
   const now = options.now ?? new Date();
 
-  const trimmedMessages = options.messages.slice(-maxHistoryMessages);
+  const trimmedMessages = trimMessagesSafely(options.messages, maxHistoryMessages);
   const uiMessages: Array<Omit<UIMessage, "id">> = trimmedMessages.map((msg) => ({
     role: msg.role,
-    parts: msg.parts.map((part) => ({
-      type: "text" as const,
-      text: part.text,
-    })),
+    parts: msg.parts as UIMessage["parts"],
   }));
 
   const modelMessages = await convertToModelMessages(uiMessages);
@@ -211,38 +355,80 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
     onError: (error) => handleModelError(error, options.requestId),
   });
 
+  const collector = new AssistantPartsCollector();
+  let finishCalled = false;
+
+  const invokeFinishOnce = async (outcome: AgentStreamOutcome) => {
+    if (finishCalled || !options.onFinish) return;
+    finishCalled = true;
+    const parts = collector.buildFinalParts(outcome);
+    try {
+      await options.onFinish({ outcome, parts });
+    } catch (error) {
+      logger.error("Failed to persist assistant message", {
+        requestId: options.requestId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+  };
+
   const wrappedStream = createUIMessageStream({
     execute: async ({ writer }) => {
-      for await (const chunk of baseUiStream) {
-        if (chunk.type === "finish") {
-          try {
-            const steps = await result.steps;
-            if (isStoppedByStepLimit(steps, prepared.maxSteps)) {
-              const limitMessage = buildStepLimitMessage(prepared.maxSteps, steps);
-              const limitTextId = "step-limit-notice";
-              writer.write({ type: "text-start", id: limitTextId });
-              writer.write({
-                type: "text-delta",
-                id: limitTextId,
-                delta: `\n\n${limitMessage}`,
-              });
-              writer.write({ type: "text-end", id: limitTextId });
+      let caughtError = false;
+      try {
+        for await (const chunk of baseUiStream) {
+          if (chunk.type === "finish") {
+            try {
+              const steps = await result.steps;
+              if (isStoppedByStepLimit(steps, prepared.maxSteps)) {
+                const limitMessage = buildStepLimitMessage(prepared.maxSteps, steps);
+                const limitTextId = "step-limit-notice";
+                const startChunk: UIMessageChunk = { type: "text-start", id: limitTextId };
+                const deltaChunk: UIMessageChunk = {
+                  type: "text-delta",
+                  id: limitTextId,
+                  delta: `\n\n${limitMessage}`,
+                };
+                const endChunk: UIMessageChunk = { type: "text-end", id: limitTextId };
+                collector.record(startChunk);
+                collector.record(deltaChunk);
+                collector.record(endChunk);
+                writer.write(startChunk);
+                writer.write(deltaChunk);
+                writer.write(endChunk);
+              }
+            } catch {
+              // Stream already errored and emitted a sanitized error chunk.
             }
-          } catch {
-            // Stream already errored and emitted a sanitized error chunk.
           }
+          collector.record(chunk);
+          writer.write(chunk);
         }
-        writer.write(chunk);
+      } catch (error) {
+        caughtError = true;
+        throw error;
+      } finally {
+        const outcome: AgentStreamOutcome = collector.sawError || caughtError
+          ? "error"
+          : options.abortSignal?.aborted || !collector.sawFinish
+            ? "aborted"
+            : "completed";
+        await invokeFinishOnce(outcome);
       }
     },
     onError: (error) => handleModelError(error, options.requestId),
   });
 
+  const headers: Record<string, string> = {
+    "x-request-id": options.requestId,
+  };
+  if (options.conversationId) {
+    headers["x-conversation-id"] = options.conversationId;
+  }
+
   return createUIMessageStreamResponse({
     stream: wrappedStream,
-    headers: {
-      "x-request-id": options.requestId,
-    },
+    headers,
   });
 }
 

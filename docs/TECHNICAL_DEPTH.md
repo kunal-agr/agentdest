@@ -41,6 +41,11 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Safe markdown rendering (`react-markdown@10.1.0`) | Exact pin, no plugins, `img` disallowed, `http:`/`https:` links only with `target="_blank" rel="noopener noreferrer"`, no `dangerouslySetInnerHTML` | Prevents remote tracking images, `javascript:` links, and raw HTML/XSS in model output |
 | Rate-limit 429 `details` shape | `RateLimitedError` carries only `{ reason, retryAfterSeconds, resetAt }` (no user id or internal counts) | Lets `ChatPanel` distinguish `DAILY_CAP` vs `MINUTE_LIMIT` and show accurate reset time without leaking internals |
 | Bounded Agent scroll container | `WorkspaceShell` uses `h-dvh overflow-hidden` in Agent mode (`min-h-screen` in Classic) with `min-h-0` on flex children and pure `isNearBottom`/`shouldAutoScrollToBottom` helpers | Ensures `div[role="log"]` actually overflows so `onScroll` fires and auto-scroll works during streaming without yanking scroll when the user reads upward |
+| Serial integration tests | `fileParallelism: false` in `vitest.integration.config.ts` | Prevents cross-file races on shared `todoagent_test` (e.g., `task.repository.test.ts`'s unscoped `delete(tasks)` wiping another file's rows) |
+| Rate limit before conversation create | `POST /api/chat` runs `auth → validate → model config → rate limit → ensureConversation` | Prevents rate-limited requests from creating empty orphan conversation rows |
+| Early-stream-end persistence | On Stop/abort or mid-stream provider error, `AssistantPartsCollector` persists partial text + completed tool parts plus a short note via once-only `onFinish` | Guarantees history never ends with two consecutive `user` turns that confuse the model |
+| Safe history window | `sanitizeMessagePartsForModel` keeps text + completed tool parts (`output-available`/`output-error`) only; `trimMessagesSafely` drops leading assistant turns | Prevents splitting a tool call from its result or starting the model window mid-exchange |
+| Strict single-message `/api/chat` contract | `chatRequestSchema` uses `z.strictObject({ conversationId?, message })` | Client history and assistant messages are never accepted or trusted; server loads history from PostgreSQL |
 
 ## Learnings
 
@@ -59,10 +64,13 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **Testing real `UIMessage` shapes:** Reconstructing assistant messages via `parseJsonEventStream` + `readUIMessageStream` catches real wire-format issues (`step-start`, `reasoning`, empty `id: ""`) that hand-built text-only fixtures miss.
 - **AI SDK v7 `isStepCount` & `stepCountIs`:** Both exports in `ai@7.1.18` are identical (`stepCountIs` is an alias for `isStepCount`). We use `isStepCount(maxSteps)` for `stopWhen`.
 - **AI SDK v7 pre-`execute` invalid tool input (Phase 3b finding):** When the model emits tool call arguments that fail the tool's Zod `inputSchema`, the SDK rejects the call *before* our tool `execute()` runs (so `TaskService` is never invoked). In `step.content`, it produces a `tool-error` part (mapped in `extractStepTrace()` to `{ ok: false, error: { code: "TOOL_ERROR", message } }`), and feeds an `error-text` tool result back to the model containing the validation error message. The agent loop does **not** crash and cleanly recovers on the next step.
-- **Parallel integration test flake:** `tests/integration/tools.integration.test.ts` passes consistently in isolation (`157ms`), but can fail under parallel Vitest workers when another integration test file clears `tasks` in `todoagent_test` concurrently. Worth scoping test cleanup by `userId` or setting `fileParallelism: false` in `vitest.integration.config.ts` in a future cleanup.
+- **Parallel integration test flake (resolved in Phase 5a):** Fixed by setting `fileParallelism: false` in `vitest.integration.config.ts` so integration files run serially on `todoagent_test`.
+- **React Compiler `react-hooks/refs` / `preserve-manual-memoization`:** Closing over a `useRef` inside `useMemo` in `ChatPanel` failed ESLint; moving transport construction to an outside factory `createChatTransport()` initialized once via `useState(createChatTransport)` kept it clean.
+- **6-message conversation token baseline:** Measured 3 turns with `createTask`, `updateTask`, and a 1-task `getAllTasks` output via `convertToModelMessages`: ~`1,081` input tokens (`564` system + `517` history at 4 chars/token, excluding tool-schema overhead).
 
 ## Future ideas (not in v1)
 
+- **Compact old tool outputs:** persisted tool outputs (e.g., `getAllTasks` lists) are currently replayed verbatim to the model on every turn; compacting or summarizing older tool outputs would cut input token usage and cost significantly in longer conversations.
 - Projects/categories and tags (`FR-EXT-001`)
 - Recurring tasks (`FR-EXT-006`)
 - Reminders
