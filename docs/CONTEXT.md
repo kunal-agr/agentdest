@@ -5,12 +5,27 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 5b (complete)
-- **Next step:** Begin Phase 6 (Multi-step workflows, safety and hardening) — start a new session with `hello boss`, show the Phase 6 implementation plan (`pending_actions`, `tool_call_logs`, `DELETE_TASK` / `BULK_DELETE_TASKS` confirmation flow + `ConfirmationCard`, clarifying questions, `TracePanel`, injection/honesty tests, and `docs/EVALS.md` / `tests/evals`), and wait for approval before writing code.
+- **Current phase:** 6a (complete)
+- **Next step:** Begin Phase 6b (Trace, logs, evals and limits logging) — start a new session with `hello boss`, show the Phase 6b implementation plan (`tool_call_logs` migration, `TracePanel`, multi-step workflows, `docs/EVALS.md` & `tests/evals` with 30–50 cases, and limit enforcement logging), and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 5b (Conversation sidebar UI)** end to end (no backend changes, no new dependencies):
+- Completed **Phase 6a (Confirmation flow and safety)** end to end (no new dependencies):
+  - Split Phase 6 in `docs/PHASES.md` and `docs/PROGRESS.md` into **Phase 6a: Confirmation flow and safety** (complete) and **Phase 6b: Trace, logs, evals and limits logging** (next).
+  - Updated `docs/SRS.md` §7.1, `FR-SAFE-002`, and `FR-CHAT-007` for `GET /api/confirmations/:id`.
+  - Wrote ADR `docs/adr/0001-pending-actions-over-sdk-tool-approval.md` recording the decision to keep `pending_actions` over AI SDK v7 tool approval.
+  - Added `pending_action_status` enum and `pending_actions` table (`user_id`, `conversation_id`, `action_type`, `payload`, `status`, `created_at`, `expires_at`, `resolved_at`, index `(user_id, status)`) in `src/db/schema.ts`, generated `drizzle/0003_tiresome_betty_ross.sql`, and applied it to `todoagent_dev` and `todoagent_test`.
+  - Created `src/validation/confirmation.schema.ts`, `src/repositories/confirmation.repository.ts`, and `src/services/confirmation.service.ts` (10-min TTL, lazy expiry, per-user cap of 20 active `PENDING` rows, atomic `PENDING → CONFIRMED/CANCELLED` in one transaction with `taskService.delete`/`bulkDelete`, graceful already-gone counts).
+  - Added optional `tx?: DbTransaction` to `delete`/`bulkDelete` in `src/repositories/task.repository.ts` and `src/services/task.service.ts` so confirmation state transitions and task deletions execute in a single atomic DB transaction.
+  - Updated `src/agent/tools/delete-task.ts`, `bulk-delete-tasks.ts`, `index.ts`, and optional `confirmations` override in `src/agent/run-agent.ts`: delete tools store `ctx.conversationId` in `pending_actions`, never delete, and return `ok: false` `CONFLICT` when capped.
+  - Updated `src/agent/prompts.ts`: removed temporary Phase 4 Classic-mode wording; added Confirm/Cancel button rules and clarifying-question rules (`FR-AGENT-010`).
+  - Added thin, non-rate-limited routes: `GET /api/confirmations/[id]`, `POST /api/confirmations/[id]/confirm`, and `POST /api/confirmations/[id]/cancel`.
+  - Created `src/lib/confirmations-api.ts` (fixed follow-up template with status and counts only — never task titles) and `src/components/chat/ConfirmationCard.tsx` (`DESIGN.md` §4.8: hydrates real status on reload via `GET /api/confirmations/[id]`, `Confirm deletion?`, bulk scrollable list + `and N more`, `Cancel` first on mobile with `min-h-[40px]`, danger `Confirm delete`, final states `Confirmed`/`Cancelled`/`Expired`).
+  - Wired `ConfirmationCard` into `src/components/chat/ToolCallCard.tsx` (replacing Phase 4 stub note) and `src/components/chat/ChatPanel.tsx` (revalidates Classic tasks on confirm, posts fixed follow-up message, keeps state calm with no alarming error alert if that follow-up hits `429`).
+  - Added `tests/integration/confirmations.test.ts` (8 tests), `tests/unit/confirmation.service.test.ts` (5 tests), and `tests/unit/confirmation-card.test.tsx` (4 tests); updated `tests/agent/model-and-prompts.test.ts`, `tests/agent/tools.test.ts`, and `tests/agent/run-agent.test.ts`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (14 files, 137/137; `confirmation.service.ts` 96.51% lines, `conversation.service.ts` 82.1% lines, `task.service.ts` 100% lines / 91.66% branches, all services 90.99% lines), and `npm run test:integration` (8 files, 34/34 serially on `todoagent_test`).
+  - **Bug fix (manual testing):** Model hallucinated cancellation on `"no do not delete"` after `confirmation_required` while `pending_actions` stayed `PENDING`. Added harm-reducing `cancelPendingAction({ confirmationId })` tool (`FR-TOOL-008`, 11 tools total, strictly no confirm tool), updated `docs/SRS.md` §4.4 / `FR-AGENT-002`, `docs/SECURITY.md` §3, `docs/PHASES.md` (incl. Phase 6b eval case), `src/agent/prompts.ts`, and `ConfirmationCard` refresh on `cancelPendingAction` success and window `focus`. Added unit/agent/integration/component regression tests.
+- Previously completed **Phase 5b (Conversation sidebar UI)** end to end (no backend changes, no new dependencies):
   - Added `formatRelativeDate(iso, timeZone, now)` in `src/lib/dates.ts` using `getZonedDateParts` and `APP_TIMEZONE` (`Just now`, `5m ago`, `3h ago`, `Yesterday`, `Mar 4`, `Dec 25, 2025`).
   - Created `src/lib/conversations-api.ts` (client fetch helpers `fetchConversations`, `fetchConversation`, `renameConversation`, `deleteConversation`, `CONVERSATIONS_LIST_KEY`, reusing `ApiError` and `getFriendlyErrorMessage`).
   - Created `src/components/chat/DeleteConversationDialog.tsx` reusing `src/components/ui/Dialog.tsx` (`Cancel` first with initial focus on Cancel, `Delete conversation` danger button, loading and error states).
@@ -89,4 +104,4 @@ Update this file at the end of every session (`bye boss`).
 ## Open items for upcoming phases
 
 - **Manual check (optional before Phase 5):** Run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev` to inspect live step traces and token usage, and test the manual English/Hinglish prompts listed in `README.md` in Agent mode.
-- **Phase 6:** Replace temporary delete prompt wording in `src/agent/prompts.ts` and neutral `"Waiting for confirmation"` note in `ToolCallCard.tsx` with `pending_actions` + `ConfirmationCard` (Confirm/Cancel buttons), plus `tool_call_logs`, `TracePanel`, clarifying-question evals, injection/honesty tests, and `docs/EVALS.md`.
+- **Phase 6b:** Add `tool_call_logs`, `TracePanel`, multi-step workflows, `docs/EVALS.md` & `tests/evals`, and limit enforcement logging.

@@ -24,7 +24,8 @@ todo-agent/
 ├── drizzle/
 │   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
 │   ├── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
-│   └── 0002_cute_terrax.sql          Phase 5a: message_role enum, conversations, messages (JSONB parts, ON DELETE CASCADE)
+│   ├── 0002_cute_terrax.sql          Phase 5a: message_role enum, conversations, messages (JSONB parts, ON DELETE CASCADE)
+│   └── 0003_tiresome_betty_ross.sql  Phase 6a: pending_action_status enum, pending_actions (user_id, conversation_id, payload)
 ├── scripts/
 │   ├── agent-cli.ts                  CLI runner against todoagent_dev (--user <users.id>, full step trace & tokens)
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST
@@ -33,6 +34,10 @@ todo-agent/
 │   │   ├── api/
 │   │   │   ├── auth/[...nextauth]/route.ts  Auth.js Google OAuth handlers (GET/POST, lazy init)
 │   │   │   ├── chat/route.ts         POST /api/chat (auth, validate, model config, rate limit, DB history/persistence, SSE stream)
+│   │   │   ├── confirmations/[id]/
+│   │   │   │   ├── route.ts          GET /api/confirmations/:id (user-bound status lookup, lazy expiry, non-rate-limited)
+│   │   │   │   ├── confirm/route.ts  POST /api/confirmations/:id/confirm (atomic confirm + delete)
+│   │   │   │   └── cancel/route.ts   POST /api/confirmations/:id/cancel (atomic cancel)
 │   │   │   ├── conversations/
 │   │   │   │   ├── route.ts          GET /api/conversations (newest first, limit 50), POST /api/conversations
 │   │   │   │   └── [id]/route.ts     GET/PATCH/DELETE /api/conversations/:id
@@ -54,6 +59,7 @@ todo-agent/
 │   ├── lib/
 │   │   ├── auth.ts                   Lazy Auth.js v5 config (DrizzleAdapter, Google provider, DB sessions)
 │   │   ├── current-user.ts           getCurrentUser() and getCurrentUserId() (throws 401 UNAUTHORIZED when signed out)
+│   │   ├── confirmations-api.ts      Client helpers for /api/confirmations* + fixed status/count follow-up template
 │   │   ├── conversations-api.ts      Client fetch helpers for /api/conversations* (reuses ApiError, getFriendlyErrorMessage)
 │   │   ├── dates.ts                  APP_TIMEZONE-aware date range, overdue, datetime-local, due-date, and relative-date helpers
 │   │   ├── env.ts                    Zod-validated environment parser with cached getEnv()
@@ -81,16 +87,18 @@ todo-agent/
 │   │       ├── bulk-create-tasks.ts  bulkCreateTasks tool (max 50, atomic)
 │   │       ├── bulk-update-tasks.ts  bulkUpdateTasks tool (max 50, atomic)
 │   │       └── bulk-delete-tasks.ts  bulkDeleteTasks stub (unique ids, all-or-nothing NOT_FOUND, never deletes)
+│   │       └── cancel-pending-action.ts cancelPendingAction tool (harm-reducing cancel only; no confirm tool)
 │   ├── components/
 │   │   ├── WorkspaceShell.tsx        Single-page Classic/Agent shell (useSyncExternalStore mode, keeps both mounted, SWR revalidation)
 │   │   ├── auth/
 │   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
 │   │   ├── chat/
-│   │   │   ├── ChatPanel.tsx         Keyed ConversationChat + sidebar host (StrictMode-safe transport, streaming, Retry, per-user dailyCap)
+│   │   │   ├── ChatPanel.tsx         Keyed ConversationChat + sidebar host (StrictMode-safe transport, soft 429 on confirm follow-ups)
+│   │   │   ├── ConfirmationCard.tsx  Interactive Confirm/Cancel card (hydrates status, bulk preview, Cancel-first mobile)
 │   │   │   ├── ConversationSidebar.tsx Desktop 260px sidebar + mobile slide-over drawer (overflow menu keyboard nav, inline rename)
 │   │   │   ├── DeleteConversationDialog.tsx Cancel-first delete confirmation dialog (reuses Dialog.tsx)
 │   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
-│   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, sanitized args, neutral confirmation_required note)
+│   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, renders ConfirmationCard for delete confirmations)
 │   │   │   └── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
@@ -109,13 +117,16 @@ todo-agent/
 │   │       ├── ModeToggle.tsx        Classic/Agent segmented toggle (aria-pressed, arrow keys, localStorage helpers)
 │   │       └── ThemeToggle.tsx       System/Light/Dark toggle via useSyncExternalStore
 │   ├── repositories/
+│   │   ├── confirmation.repository.ts ConfirmationRepository interface + Drizzle impl (lazy expiry, atomic claim, tx runner)
 │   │   ├── conversation.repository.ts ConversationRepository interface + Drizzle impl (user_id scoped, atomic append + updated_at)
-│   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, transactional bulk)
+│   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, optional tx on delete/bulkDelete)
 │   ├── services/
+│   │   ├── confirmation.service.ts   ConfirmationService (10-min TTL, cap 20, atomic confirm+delete, lazy expiry)
 │   │   ├── conversation.service.ts   ConversationService, deriveTitleFromMessage, sanitizeMessagePartsForModel, trimMessagesSafely
 │   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
 │   └── validation/
 │       ├── chat.schema.ts            Strict { conversationId?, message } schema (rejects client history/userId)
+│       ├── confirmation.schema.ts    UUID, action type, status, and payload schemas
 │       ├── conversation.schema.ts    UUID, create, rename, and list pagination (default limit 50, max 100) schemas
 │       └── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
 ├── tests/
@@ -127,6 +138,7 @@ todo-agent/
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
+│   │   ├── confirmations.test.ts     End-to-end confirmation tests (FR-SAFE-001/002, expiry, reuse, 404, concurrency, cap, bulk)
 │   │   ├── conversation.repository.test.ts  Repo tests: isolation, updated_at ordering, JSONB tool round trip, cascade delete
 │   │   ├── conversations.api.test.ts Route tests: 401, CRUD, cascade delete, two-user 404 isolation, invalid UUID 400
 │   │   ├── health.test.ts            Integration test verifying /api/health + tasks query on todoagent_test
@@ -138,6 +150,8 @@ todo-agent/
 │   └── unit/
 │       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests (incl. details shape)
 │       ├── chat-components.test.tsx  ChatPanel, ToolCallCard, MarkdownMessage, ModeToggle, WorkspaceShell, scroll helpers (real UIMessage shapes)
+│       ├── confirmation-card.test.tsx ConfirmationCard (single/bulk, Cancel-first, reload hydration, soft 429 follow-up)
+│       ├── confirmation.service.test.ts Unit tests for ConfirmationService (TTL, cap, already-gone, conflict mapping)
 │       ├── conversation-sidebar.test.tsx Sidebar, drawer keyboard nav, rename/delete, late stream isolation, StrictMode & Retry tests
 │       ├── conversation.service.test.ts Unit tests: title truncation, safe history window, incomplete tool stripping, NotFoundError
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
@@ -151,12 +165,14 @@ todo-agent/
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a & 5b complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b & 6a complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists
     ├── SRS.md                        Software Requirements Specification
-    └── TECHNICAL_DEPTH.md            Session memory: technical decisions, learnings, future ideas
+    ├── TECHNICAL_DEPTH.md            Session memory: technical decisions, learnings, future ideas
+    └── adr/
+        └── 0001-pending-actions-over-sdk-tool-approval.md  ADR confirming pending_actions over AI SDK tool approval
 ```
 
 Note: `docs/DESIGN.md` is a UI reference document (read before Phases 1, 1.5, 4, and 7). It is **not** one of the four session-start memory docs.

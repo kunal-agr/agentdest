@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql, type SQL } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { getDb, type Database } from "@/db/client";
 import { tasks, type TaskRow } from "@/db/schema";
 import { NotFoundError } from "@/lib/errors";
 import type {
@@ -9,16 +9,18 @@ import type {
   UpdateTaskInput,
 } from "@/validation/task.schema";
 
+export type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 export interface TaskRepository {
   create(userId: string, input: CreateTaskInput): Promise<TaskRow>;
   findMany(userId: string, query: ListTasksQuery): Promise<TaskRow[]>;
   findById(userId: string, id: string): Promise<TaskRow | null>;
   update(userId: string, id: string, input: UpdateTaskInput): Promise<TaskRow | null>;
-  delete(userId: string, id: string): Promise<TaskRow | null>;
+  delete(userId: string, id: string, tx?: DbTransaction): Promise<TaskRow | null>;
   markCompleted(userId: string, id: string): Promise<TaskRow | null>;
   bulkCreate(userId: string, items: CreateTaskInput[]): Promise<TaskRow[]>;
   bulkUpdate(userId: string, items: BulkUpdateTaskItem[]): Promise<TaskRow[]>;
-  bulkDelete(userId: string, ids: string[]): Promise<TaskRow[]>;
+  bulkDelete(userId: string, ids: string[], tx?: DbTransaction): Promise<TaskRow[]>;
 }
 
 /**
@@ -162,9 +164,9 @@ export class DrizzleTaskRepository implements TaskRepository {
     return row ?? null;
   }
 
-  async delete(userId: string, id: string): Promise<TaskRow | null> {
-    const db = getDb();
-    const [row] = await db
+  async delete(userId: string, id: string, tx?: DbTransaction): Promise<TaskRow | null> {
+    const executor = tx ?? getDb();
+    const [row] = await executor
       .delete(tasks)
       .where(and(eq(tasks.userId, userId), eq(tasks.id, id)))
       .returning();
@@ -226,10 +228,16 @@ export class DrizzleTaskRepository implements TaskRepository {
     });
   }
 
-  async bulkDelete(userId: string, ids: string[]): Promise<TaskRow[]> {
-    const db = getDb();
-    return db.transaction(async (tx) => {
+  async bulkDelete(userId: string, ids: string[], tx?: DbTransaction): Promise<TaskRow[]> {
+    if (tx) {
       return tx
+        .delete(tasks)
+        .where(and(eq(tasks.userId, userId), inArray(tasks.id, ids)))
+        .returning();
+    }
+    const db = getDb();
+    return db.transaction(async (innerTx) => {
+      return innerTx
         .delete(tasks)
         .where(and(eq(tasks.userId, userId), inArray(tasks.id, ids)))
         .returning();

@@ -2,14 +2,22 @@ import { tool } from "ai";
 import type { AgentContext } from "@/agent/context";
 import { fail, ok, runTool } from "@/agent/result";
 import { NotFoundError } from "@/lib/errors";
+import {
+  confirmationService,
+  type ConfirmationService,
+} from "@/services/confirmation.service";
 import type { TaskService } from "@/services/task.service";
 import { bulkDeleteTasksSchema } from "@/validation/task.schema";
 
-export function buildBulkDeleteTasksTool(ctx: AgentContext, service: TaskService) {
+export function buildBulkDeleteTasksTool(
+  ctx: AgentContext,
+  service: TaskService,
+  confirmations: ConfirmationService = confirmationService,
+) {
   return tool({
     description:
       "Request deletion of multiple tasks by UUID `ids` (minimum 1, maximum 50 items per call). " +
-      "This tool NEVER deletes any tasks immediately; it verifies every unique task ID exists and belongs to the user, then returns `confirmation_required` waiting for explicit user confirmation. " +
+      "This tool NEVER deletes any tasks immediately; it verifies every unique task ID exists and belongs to the user, creates ONE pending confirmation action, and returns `confirmation_required` waiting for the user to click Confirm or Cancel. " +
       "If any task ID is missing, it returns an error listing all missing IDs with no partial confirmation. " +
       "Call `getAllTasks` with `search` or filters first to obtain exact task IDs.",
     inputSchema: bulkDeleteTasksSchema,
@@ -39,12 +47,21 @@ export function buildBulkDeleteTasksTool(ctx: AgentContext, service: TaskService
           );
         }
 
+        const confirmation = await confirmations.createBulkDeleteTasksConfirmation({
+          userId: ctx.userId,
+          conversationId: ctx.conversationId ?? null,
+          items,
+          now: ctx.now,
+        });
+
         return ok({
           status: "confirmation_required" as const,
+          confirmationId: confirmation.id,
           actionType: "BULK_DELETE_TASKS" as const,
           items,
           count: items.length,
-          summary: `${items.length} task(s) have NOT been deleted yet. Waiting for explicit user confirmation before deleting them.`,
+          expiresAt: confirmation.expiresAt,
+          summary: `${items.length} task(s) have NOT been deleted yet. Ask the user to click Confirm or Cancel below.`,
         });
       }),
   });

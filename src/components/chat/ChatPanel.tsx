@@ -26,6 +26,10 @@ import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
 import { Button } from "@/components/ui/Button";
 import {
+  formatConfirmationFollowUpMessage,
+  type ConfirmationResolutionEvent,
+} from "@/lib/confirmations-api";
+import {
   CONVERSATIONS_LIST_KEY,
   type ConversationDto,
   deleteConversation,
@@ -142,6 +146,23 @@ function collectCompletedMutatingToolCallIds(messages: UIMessage[]): Set<string>
     }
   }
   return ids;
+}
+
+function collectConfirmationRefreshCounts(messages: UIMessage[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.parts) {
+      if (!isToolUIPart(part) || part.state !== "output-available") continue;
+      if (getToolName(part) !== "cancelPendingAction") continue;
+      if (!isOkEnvelope(part.output)) continue;
+      const data = (part.output as { data?: { confirmationId?: unknown } }).data;
+      if (typeof data?.confirmationId === "string" && data.confirmationId) {
+        counts[data.confirmationId] = (counts[data.confirmationId] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
 }
 
 interface ManagedTransport {
@@ -261,12 +282,24 @@ function ConversationChat({
   );
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
+  const pendingFollowUpRef = useRef(false);
+  const clearErrorRef = useRef<() => void>(() => {});
 
   const { messages, sendMessage, stop, regenerate, status, error, clearError } = useChat({
     transport: managedTransport.transport,
     messages: initialMessages,
+    onFinish: () => {
+      pendingFollowUpRef.current = false;
+    },
     onError: (err) => {
       const parsed = parseChatError(err);
+      if (pendingFollowUpRef.current && parsed.code === "RATE_LIMITED") {
+        // Card already shows the authoritative Confirmed/Cancelled state; avoid alarming errors on 429 follow-ups.
+        pendingFollowUpRef.current = false;
+        queueMicrotask(() => clearErrorRef.current());
+        return;
+      }
+      pendingFollowUpRef.current = false;
       if (parsed.code === "RATE_LIMITED" && parsed.reason === "DAILY_CAP") {
         onDailyCapReached({
           message: DAILY_LIMIT_MESSAGE,
@@ -275,6 +308,10 @@ function ConversationChat({
       }
     },
   });
+
+  useEffect(() => {
+    clearErrorRef.current = clearError;
+  }, [clearError]);
 
   // Activate on mount/StrictMode remount; dispose transport and abort in-flight stream on unmount.
   useEffect(() => {
@@ -305,6 +342,7 @@ function ConversationChat({
       : null);
 
   // Derive polite status announcements only from status transitions (never streaming tokens).
+  const confirmationRefreshById = collectConfirmationRefreshCounts(messages);
   const hasAssistantReply = messages.some((m) => m.role === "assistant");
   const statusAnnouncement =
     status === "submitted"
@@ -394,6 +432,21 @@ function ConversationChat({
     }
   }
 
+  const handleConfirmationResolved = useCallback(
+    (event: ConfirmationResolutionEvent) => {
+      if (event.status === "CONFIRMED") {
+        onTasksMutated();
+      }
+      if (isBusy) return;
+      const text = formatConfirmationFollowUpMessage(event);
+      pendingFollowUpRef.current = true;
+      void sendMessage({ text }).catch(() => {
+        pendingFollowUpRef.current = false;
+      });
+    },
+    [isBusy, onTasksMutated, sendMessage],
+  );
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -469,7 +522,14 @@ function ConversationChat({
                   return <MarkdownMessage key={`${message.id}-text-${index}`} content={part.text} />;
                 }
                 if (isToolUIPart(part)) {
-                  return <ToolCallCard key={part.toolCallId} part={part} />;
+                  return (
+                    <ToolCallCard
+                      key={part.toolCallId}
+                      part={part}
+                      confirmationRefreshById={confirmationRefreshById}
+                      onConfirmationResolved={handleConfirmationResolved}
+                    />
+                  );
                 }
                 return null;
               })}

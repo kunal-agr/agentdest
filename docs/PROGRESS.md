@@ -18,7 +18,8 @@ Update this file at the end of every session (`bye boss`).
 | 4 | Chat panel and natural-language CRUD | Complete |
 | 5a | Conversation backend | Complete |
 | 5b | Conversation sidebar UI | Complete |
-| 6 | Multi-step, safety, hardening | Not started |
+| 6a | Confirmation flow and safety | Complete |
+| 6b | Trace, logs, evals and limits logging | Not started |
 | 7 | Voice | Not started |
 | 8 | Deployment | Not started |
 
@@ -35,6 +36,8 @@ Update this file at the end of every session (`bye boss`).
 - **Phase 5 split:** Split Phase 5 into **Phase 5a (Conversation backend)** and **Phase 5b (Conversation sidebar UI)** to keep backend persistence and UI sidebar sessions focused.
 - **Phase 5a complete:** All Phase 5a checklist items in `docs/PHASES.md` are ticked (`[x]`). Serial integration tests (`fileParallelism: false`), `conversations` & `messages` migration (`0002_cute_terrax.sql`), `conversation.repository.ts`, `conversation.service.ts`, `/api/conversations*` (default limit 50, newest activity first), `/api/chat` strict `{ conversationId?, message }` contract (rate limit before create, early-stop/error assistant note persistence, `x-conversation-id`), safe history window (`trimMessagesSafely`), minimal `ChatPanel` transport update, and unit/integration/agent tests are all in place.
 - **Phase 5b complete:** All Phase 5b checklist items in `docs/PHASES.md` are ticked (`[x]`). `formatRelativeDate` (`APP_TIMEZONE`), `conversations-api.ts`, `ConversationSidebar` (desktop 260px + mobile drawer, overflow menu keyboard nav, inline rename), `DeleteConversationDialog` (Cancel first), keyed `ConversationChat` isolation, per-user `dailyCap` persistence across New chat, StrictMode transport lifecycle fix (`activate()` / `dispose()`, normal `Error`, visible client-side send error + Retry), shared `<StrictMode>` test render helper (`tests/unit/render.tsx`), and 10 sidebar/regression tests are all in place.
+- **Phase 6 split:** Split Phase 6 into **Phase 6a (Confirmation flow and safety)** and **Phase 6b (Trace, logs, evals and limits logging)**.
+- **Phase 6a complete:** All Phase 6a checklist items in `docs/PHASES.md` are ticked (`[x]`). `pending_actions` migration (`0003_tiresome_betty_ross.sql`), `confirmation.repository.ts`, `confirmation.service.ts` (10-min TTL, lazy expiry, per-user cap 20, single-use atomic tx with `taskService.delete`/`bulkDelete`), `GET/confirm/cancel /api/confirmations/[id]` (non-rate-limited), `cancelPendingAction` harm-reducing tool (`FR-TOOL-008`, 11 tools total, no confirm tool), `ConfirmationCard` UI (hydrates on reload, refreshes on `cancelPendingAction` / window focus, bulk list + `and N more`, Cancel first on mobile, fixed status/count follow-up with soft 429 handling), Phase 6a prompt + `FR-AGENT-010` clarifying-question rules, ADR `0001`, and unit/integration/component/regression tests are all in place.
 - **FR-LIMIT-001 to 003 split:** Reusable DB-backed limiter service + tests completed in Phase 1.5; wired to `POST /api/chat` in Phase 2; safe `details: { reason, retryAfterSeconds, resetAt }` and chat cap-reached UI state (`FR-LIMIT-003`) completed in Phase 4.
-- Verified passing (Phase 5b): `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (12 files, 124/124; `conversation.service.ts` 82.1% lines, `task.service.ts` 100% lines / 91.66% branches, all files 87.5% lines), and `npm run test:integration` (7 files, 25/25 serially against `todoagent_test`).
+- Verified passing (Phase 6a): `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (14 files, 137/137; `confirmation.service.ts` 96.51% lines, `conversation.service.ts` 82.1% lines, `task.service.ts` 100% lines / 91.66% branches, all services 90.99% lines), and `npm run test:integration` (8 files, 34/34 serially against `todoagent_test`).
 - `npm run test:live` was run once by the user and passed (1 live smoke test streamed a real reply).

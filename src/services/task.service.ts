@@ -1,7 +1,11 @@
 import type { z } from "zod";
 import type { TaskRow } from "@/db/schema";
 import { NotFoundError } from "@/lib/errors";
-import { taskRepository, type TaskRepository } from "@/repositories/task.repository";
+import {
+  taskRepository,
+  type DbTransaction,
+  type TaskRepository,
+} from "@/repositories/task.repository";
 import {
   bulkCreateTasksSchema,
   bulkDeleteTasksSchema,
@@ -78,9 +82,9 @@ export class TaskService {
     return toTaskDto(row);
   }
 
-  async delete(userId: string, rawId: string): Promise<void> {
+  async delete(userId: string, rawId: string, tx?: DbTransaction): Promise<void> {
     const id = taskIdSchema.parse(rawId);
-    const deleted = await this.repo.delete(userId, id);
+    const deleted = await this.repo.delete(userId, id, tx);
     if (!deleted) {
       throw new NotFoundError("Task not found.");
     }
@@ -122,9 +126,13 @@ export class TaskService {
    * Safety note (FR-TOOL-007): no REST route or agent tool may call this method directly.
    * Only the Phase 6 ConfirmationService may invoke it after explicit user confirmation.
    */
-  async bulkDelete(userId: string, rawInput: BulkDeleteTasksServiceInput): Promise<TaskDto[]> {
+  async bulkDelete(
+    userId: string,
+    rawInput: BulkDeleteTasksServiceInput,
+    tx?: DbTransaction,
+  ): Promise<TaskDto[]> {
     const input = bulkDeleteTasksSchema.parse(rawInput);
-    const rows = await this.repo.bulkDelete(userId, input.ids);
+    const rows = await this.repo.bulkDelete(userId, input.ids, tx);
     return rows.map(toTaskDto);
   }
 }

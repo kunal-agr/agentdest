@@ -23,6 +23,7 @@ import {
   sanitizeMessagePartsForModel,
   trimMessagesSafely,
 } from "@/services/conversation.service";
+import type { ConfirmationService } from "@/services/confirmation.service";
 import type { TaskService } from "@/services/task.service";
 
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
@@ -154,6 +155,8 @@ export interface AgentRunOptions {
   timeoutMs?: number;
   /** Optional TaskService override for deterministic unit/agent tests. */
   service?: TaskService;
+  /** Optional ConfirmationService override for deterministic unit/agent tests. */
+  confirmations?: ConfirmationService;
   /** Called exactly once when runAgentStream ends (normal finish, abort, or error). */
   onFinish?: (event: AgentStreamFinishEvent) => Promise<void> | void;
 }
@@ -313,7 +316,7 @@ async function prepareAgentRun(options: AgentRunOptions) {
     now,
     timezone: timeZone,
   };
-  const tools = buildTaskTools(ctx, options.service);
+  const tools = buildTaskTools(ctx, options.service, options.confirmations);
 
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal = options.abortSignal

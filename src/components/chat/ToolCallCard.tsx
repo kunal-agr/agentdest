@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { getToolName, type DynamicToolUIPart, type ToolUIPart } from "ai";
 import {
+  ConfirmationCard,
+  type ConfirmationItemPreview,
+} from "@/components/chat/ConfirmationCard";
+import type { ConfirmationResolutionEvent } from "@/lib/confirmations-api";
+import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
@@ -27,6 +32,7 @@ const TOOL_LABELS: Record<string, string> = {
   bulkCreateTasks: "Bulk create tasks",
   bulkUpdateTasks: "Bulk update tasks",
   bulkDeleteTasks: "Bulk delete tasks",
+  cancelPendingAction: "Cancel deletion",
 };
 
 const SENSITIVE_KEY_PATTERN =
@@ -189,15 +195,64 @@ function StatusGlyph({ status }: { status: ParsedToolOutcome["status"] }) {
   return <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={1.8} aria-hidden="true" />;
 }
 
-export interface ToolCallCardProps {
-  part: AnyToolUIPart;
+interface ParsedConfirmationPayload {
+  confirmationId: string;
+  actionType: "DELETE_TASK" | "BULK_DELETE_TASKS";
+  title?: string;
+  items?: ConfirmationItemPreview[];
 }
 
-export function ToolCallCard({ part }: ToolCallCardProps) {
+function extractConfirmationPayload(part: AnyToolUIPart): ParsedConfirmationPayload | null {
+  if (part.state !== "output-available") return null;
+  const output = part.output;
+  if (output === null || typeof output !== "object") return null;
+  const envelope = output as { ok?: unknown; data?: unknown };
+  if (envelope.ok !== true || envelope.data === null || typeof envelope.data !== "object") {
+    return null;
+  }
+  const data = envelope.data as Record<string, unknown>;
+  if (data.status !== "confirmation_required") return null;
+  if (typeof data.confirmationId !== "string" || !data.confirmationId.trim()) return null;
+
+  const actionType =
+    data.actionType === "BULK_DELETE_TASKS" ? "BULK_DELETE_TASKS" : "DELETE_TASK";
+  const title = typeof data.title === "string" ? data.title : undefined;
+  const items = Array.isArray(data.items)
+    ? data.items
+        .filter(
+          (item): item is ConfirmationItemPreview =>
+            item !== null &&
+            typeof item === "object" &&
+            typeof (item as { id?: unknown }).id === "string" &&
+            typeof (item as { title?: unknown }).title === "string",
+        )
+        .map((item) => ({ id: item.id, title: item.title }))
+    : undefined;
+
+  return {
+    confirmationId: data.confirmationId,
+    actionType,
+    title,
+    items,
+  };
+}
+
+export interface ToolCallCardProps {
+  part: AnyToolUIPart;
+  confirmationRefreshById?: Record<string, number>;
+  onConfirmationResolved?: (event: ConfirmationResolutionEvent) => void;
+}
+
+export function ToolCallCard({
+  part,
+  confirmationRefreshById,
+  onConfirmationResolved,
+}: ToolCallCardProps) {
   const [expanded, setExpanded] = useState(false);
   const toolName = getToolName(part);
   const label = TOOL_LABELS[toolName] ?? toolName;
   const outcome = getToolOutcome(part);
+  const confirmationPayload = extractConfirmationPayload(part);
 
   const hasDetails =
     part.input !== undefined ||
@@ -243,10 +298,19 @@ export function ToolCallCard({ part }: ToolCallCardProps) {
         </button>
       </div>
 
-      {outcome.status === "awaiting_confirmation" ? (
-        <p className="mt-1.5 text-xs text-muted">
-          {outcome.summary} Confirmation controls will be added in a future update.
-        </p>
+      {confirmationPayload ? (
+        <div className="mt-2.5">
+          <ConfirmationCard
+            confirmationId={confirmationPayload.confirmationId}
+            actionType={confirmationPayload.actionType}
+            title={confirmationPayload.title}
+            items={confirmationPayload.items}
+            refreshKey={confirmationRefreshById?.[confirmationPayload.confirmationId] ?? 0}
+            onResolved={onConfirmationResolved}
+          />
+        </div>
+      ) : outcome.status === "awaiting_confirmation" ? (
+        <p className="mt-1.5 text-xs text-muted">{outcome.summary}</p>
       ) : outcome.status === "error" ? (
         <p className="mt-1.5 text-xs text-danger">{outcome.summary}</p>
       ) : null}

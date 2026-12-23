@@ -27,7 +27,7 @@ Scope: local development first, written so it still holds when auth and deployme
 1. A tool may only call a `TaskService` method with the server-provided `userId`.
 2. A tool may not call another tool's side effects directly.
 3. A tool that changes data returns the real outcome; it never returns a fabricated success.
-4. Destructive tools (`deleteTask`, `bulkDeleteTasks`) never execute directly; they create one pending action (`DELETE_TASK` or `BULK_DELETE_TASKS` with `{ items: [{ id, title }] }`).
+4. Destructive tools (`deleteTask`, `bulkDeleteTasks`) never execute directly; they create one pending action (`DELETE_TASK` or `BULK_DELETE_TASKS` with `{ items: [{ id, title }] }`). A tool that only reduces harm (such as `cancelPendingAction`) may exist; confirming a destructive action strictly requires a user click through `/api/confirmations/:id/confirm` and must never be exposed as a tool.
 5. New tools must be added to the tools table in `SRS.md` section 4.4 (single source of truth) and get tests before use.
 
 ## 4. Prompt-injection stance

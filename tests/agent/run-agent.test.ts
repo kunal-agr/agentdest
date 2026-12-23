@@ -409,11 +409,25 @@ describe("Phase 3b agent loop (mocked model, no network)", () => {
       },
     });
 
+    const mockConfirmations = {
+      createBulkDeleteTasksConfirmation: vi.fn(async (input: { conversationId?: string | null; items: Array<{ id: string; title: string }> }) => ({
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        conversationId: input.conversationId ?? null,
+        actionType: "BULK_DELETE_TASKS" as const,
+        payload: { items: input.items },
+        status: "PENDING" as const,
+        createdAt: "2026-12-23T12:00:00.000Z",
+        expiresAt: "2026-12-23T12:10:00.000Z",
+        resolvedAt: null,
+      })),
+    };
+
     const result = await runAgentText({
       ...baseOptions,
       messages: [{ role: "user", parts: [{ type: "text", text: "Show my tasks" }] }],
       model,
       service: service as unknown as TaskService,
+      confirmations: mockConfirmations as never,
     });
 
     expect(service.delete).not.toHaveBeenCalled();
@@ -424,6 +438,94 @@ describe("Phase 3b agent loop (mocked model, no network)", () => {
         status: "confirmation_required",
       },
     });
+  });
+
+  it("regression: user says 'no do not delete' after confirmation_required and agent calls cancelPendingAction (FR-TOOL-008, FR-SAFE-003)", async () => {
+    const CONFIRMATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const service = makeMockService();
+    const mockConfirmations = {
+      cancelAction: vi.fn(async () => ({
+        confirmation: {
+          id: CONFIRMATION_ID,
+          conversationId: "conv-1",
+          actionType: "DELETE_TASK" as const,
+          payload: { taskId: TASK_A_ID, title: "Buy milk" },
+          status: "CANCELLED" as const,
+          createdAt: "2026-12-23T12:00:00.000Z",
+          expiresAt: "2026-12-23T12:10:00.000Z",
+          resolvedAt: "2026-12-23T12:01:00.000Z",
+        },
+      })),
+    };
+
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doGenerate: async () => {
+        step += 1;
+        if (step === 1) {
+          return toolCallResult([
+            {
+              toolCallId: "tc-cancel",
+              toolName: "cancelPendingAction",
+              input: { confirmationId: CONFIRMATION_ID },
+            },
+          ]);
+        }
+        return textResult("Deletion cancelled. Your task is still saved.");
+      },
+    });
+
+    const result = await runAgentText({
+      ...baseOptions,
+      messages: [
+        { role: "user", parts: [{ type: "text", text: "delete buy milk" }] },
+        {
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-deleteTask",
+              toolCallId: "tc-del",
+              toolName: "deleteTask",
+              state: "output-available",
+              input: { id: TASK_A_ID },
+              output: {
+                ok: true,
+                data: {
+                  status: "confirmation_required",
+                  confirmationId: CONFIRMATION_ID,
+                  actionType: "DELETE_TASK",
+                  taskId: TASK_A_ID,
+                  title: "Buy milk",
+                  summary: 'Task "Buy milk" has NOT been deleted yet.',
+                },
+              },
+            },
+            {
+              type: "text",
+              text: "This task has NOT been deleted yet. Please click Confirm delete or Cancel below.",
+            },
+          ],
+        },
+        { role: "user", parts: [{ type: "text", text: "no do not delete" }] },
+      ],
+      model,
+      service: service as unknown as TaskService,
+      confirmations: mockConfirmations as never,
+    });
+
+    expect(service.delete).not.toHaveBeenCalled();
+    expect(mockConfirmations.cancelAction).toHaveBeenCalledWith(
+      baseOptions.userId,
+      CONFIRMATION_ID,
+      expect.any(Date),
+    );
+    expect(result.steps[0].toolCalls[0].result).toMatchObject({
+      ok: true,
+      data: { status: "CANCELLED", confirmationId: CONFIRMATION_ID },
+    });
+    expect(result.text).toMatch(/cancelled/i);
   });
 
   it("includes current date, time, and timezone in the system prompt sent to the model (FR-AGENT-006)", async () => {

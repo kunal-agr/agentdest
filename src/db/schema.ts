@@ -131,6 +131,42 @@ export const messages = pgTable(
   (table) => [index("messages_conversation_id_created_at_idx").on(table.conversationId, table.createdAt)],
 );
 
+export const pendingActionStatusEnum = pgEnum("pending_action_status", [
+  "PENDING",
+  "CONFIRMED",
+  "CANCELLED",
+  "EXPIRED",
+]);
+
+export type PendingActionType = "DELETE_TASK" | "BULK_DELETE_TASKS";
+
+export interface DeleteTaskPendingPayload {
+  taskId: string;
+  title: string;
+}
+
+export interface BulkDeleteTasksPendingPayload {
+  items: Array<{ id: string; title: string }>;
+}
+
+export type PendingActionPayload = DeleteTaskPendingPayload | BulkDeleteTasksPendingPayload;
+
+export const pendingActions = pgTable(
+  "pending_actions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    conversationId: uuid("conversation_id"),
+    actionType: text("action_type").$type<PendingActionType>().notNull(),
+    payload: jsonb("payload").$type<PendingActionPayload>().notNull(),
+    status: pendingActionStatusEnum("status").notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [index("pending_actions_user_id_status_idx").on(table.userId, table.status)],
+);
+
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
 export type UserRow = typeof users.$inferSelect;
@@ -139,3 +175,5 @@ export type ConversationRow = typeof conversations.$inferSelect;
 export type NewConversationRow = typeof conversations.$inferInsert;
 export type MessageRow = typeof messages.$inferSelect;
 export type NewMessageRow = typeof messages.$inferInsert;
+export type PendingActionRow = typeof pendingActions.$inferSelect;
+export type NewPendingActionRow = typeof pendingActions.$inferInsert;

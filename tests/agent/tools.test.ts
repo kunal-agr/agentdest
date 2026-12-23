@@ -5,7 +5,8 @@ import { z } from "zod";
 import type { AgentContext } from "@/agent/context";
 import type { ToolResult } from "@/agent/result";
 import { buildTaskTools, TASK_TOOL_NAMES } from "@/agent/tools";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
+import type { ConfirmationService } from "@/services/confirmation.service";
 import type { TaskDto, TaskService } from "@/services/task.service";
 
 const USER_ID = "user-agent-1";
@@ -67,10 +68,13 @@ function createMockService(): TaskService {
 }
 
 describe("Agent tools registry and security invariants", () => {
-  it("exposes exactly the 10 tools listed in SRS section 4.4 (FR-AGENT-002)", () => {
+  it("exposes exactly the 11 tools listed in SRS section 4.4 and NO confirm tool (FR-AGENT-002, FR-TOOL-008)", () => {
     const tools = buildTaskTools(ctx, createMockService());
-    expect(Object.keys(tools).sort()).toEqual([...TASK_TOOL_NAMES].sort());
-    expect(TASK_TOOL_NAMES).toHaveLength(10);
+    const names = Object.keys(tools).sort();
+    expect(names).toEqual([...TASK_TOOL_NAMES].sort());
+    expect(TASK_TOOL_NAMES).toHaveLength(11);
+    expect(names).toContain("cancelPendingAction");
+    expect(names.some((name) => /confirm/i.test(name))).toBe(false);
   });
 
   it("never exposes userId in any tool input schema (FR-AGENT-007)", () => {
@@ -327,28 +331,89 @@ describe("getTaskById, completeTask, updateTask (FR-TOOL-001, FR-TOOL-002, FR-SA
   });
 });
 
-describe("deleteTask and bulkDeleteTasks stubs (FR-TOOL-007, FR-SAFE-001)", () => {
-  it("deleteTask returns confirmation_required stating NOT deleted and never calls service.delete", async () => {
+const CONFIRMATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const CONVERSATION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+function createMockConfirmationService(): ConfirmationService {
+  return {
+    createDeleteTaskConfirmation: vi.fn(async (input) => ({
+      id: CONFIRMATION_ID,
+      conversationId: input.conversationId ?? null,
+      actionType: "DELETE_TASK" as const,
+      payload: { taskId: input.taskId, title: input.title },
+      status: "PENDING" as const,
+      createdAt: "2026-12-23T12:00:00.000Z",
+      expiresAt: "2026-12-23T12:10:00.000Z",
+      resolvedAt: null,
+    })),
+    createBulkDeleteTasksConfirmation: vi.fn(async (input) => ({
+      id: CONFIRMATION_ID,
+      conversationId: input.conversationId ?? null,
+      actionType: "BULK_DELETE_TASKS" as const,
+      payload: { items: input.items },
+      status: "PENDING" as const,
+      createdAt: "2026-12-23T12:00:00.000Z",
+      expiresAt: "2026-12-23T12:10:00.000Z",
+      resolvedAt: null,
+    })),
+    getConfirmation: vi.fn(),
+    confirmAction: vi.fn(),
+    cancelAction: vi.fn(),
+  } as unknown as ConfirmationService;
+}
+
+describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-SAFE-001, FR-SAFE-002)", () => {
+  it("deleteTask creates a pending action with conversationId, returns confirmation_required, and never calls service.delete", async () => {
     const service = createMockService();
+    const confirmations = createMockConfirmationService();
     vi.mocked(service.getById).mockResolvedValueOnce(makeTask({ id: ID_1, title: "Pay rent" }));
-    const tools = buildTaskTools(ctx, service);
+    const tools = buildTaskTools({ ...ctx, conversationId: CONVERSATION_ID }, service, confirmations);
 
     const result = await execTool(tools.deleteTask, { id: ID_1 });
     expect(service.delete).not.toHaveBeenCalled();
+    expect(confirmations.createDeleteTaskConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: ctx.userId,
+        conversationId: CONVERSATION_ID,
+        taskId: ID_1,
+        title: "Pay rent",
+      }),
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.data.status).toBe("confirmation_required");
+      expect(result.data.confirmationId).toBe(CONFIRMATION_ID);
       expect(result.data.actionType).toBe("DELETE_TASK");
       expect(result.data.taskId).toBe(ID_1);
       expect(result.data.summary).toContain("NOT been deleted");
-      expect(result.data.summary.toLowerCase()).toContain("confirmation");
+    }
+  });
+
+  it("deleteTask returns ok:false CONFLICT when the per-user pending cap is reached", async () => {
+    const service = createMockService();
+    const confirmations = createMockConfirmationService();
+    vi.mocked(service.getById).mockResolvedValueOnce(makeTask({ id: ID_1, title: "Pay rent" }));
+    vi.mocked(confirmations.createDeleteTaskConfirmation).mockRejectedValueOnce(
+      new ConflictError(
+        "You already have 20 pending deletion confirmations. Please confirm or cancel some before creating more.",
+      ),
+    );
+    const tools = buildTaskTools(ctx, service, confirmations);
+
+    const result = await execTool(tools.deleteTask, { id: ID_1 });
+    expect(service.delete).not.toHaveBeenCalled();
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("CONFLICT");
+      expect(result.error.message).toMatch(/20 pending deletion confirmations/i);
     }
   });
 
   it("deleteTask returns NOT_FOUND naming id when missing and VALIDATION_ERROR on invalid UUID", async () => {
     const service = createMockService();
+    const confirmations = createMockConfirmationService();
     vi.mocked(service.getById).mockRejectedValueOnce(new NotFoundError("Task not found."));
-    const tools = buildTaskTools(ctx, service);
+    const tools = buildTaskTools(ctx, service, confirmations);
 
     const missing = await execTool(tools.deleteTask, { id: ID_2 });
     expect(missing.ok).toBe(false);
@@ -364,22 +429,36 @@ describe("deleteTask and bulkDeleteTasks stubs (FR-TOOL-007, FR-SAFE-001)", () =
       expect(bad.error.message).toContain("id");
     }
     expect(service.delete).not.toHaveBeenCalled();
+    expect(confirmations.createDeleteTaskConfirmation).not.toHaveBeenCalled();
   });
 
-  it("bulkDeleteTasks deduplicates ids, returns confirmation_required, and never calls service.bulkDelete", async () => {
+  it("bulkDeleteTasks deduplicates ids, creates ONE pending action with conversationId, and never calls service.bulkDelete", async () => {
     const service = createMockService();
+    const confirmations = createMockConfirmationService();
     vi.mocked(service.getById).mockImplementation(async (_uid, id) =>
       makeTask({ id, title: id === ID_1 ? "Task 1" : "Task 2" }),
     );
-    const tools = buildTaskTools(ctx, service);
+    const tools = buildTaskTools({ ...ctx, conversationId: CONVERSATION_ID }, service, confirmations);
 
     const result = await execTool(tools.bulkDeleteTasks, { ids: [ID_1, ID_2, ID_1] });
 
     expect(service.bulkDelete).not.toHaveBeenCalled();
     expect(service.getById).toHaveBeenCalledTimes(2);
+    expect(confirmations.createBulkDeleteTasksConfirmation).toHaveBeenCalledTimes(1);
+    expect(confirmations.createBulkDeleteTasksConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: ctx.userId,
+        conversationId: CONVERSATION_ID,
+        items: [
+          { id: ID_1, title: "Task 1" },
+          { id: ID_2, title: "Task 2" },
+        ],
+      }),
+    );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.data.status).toBe("confirmation_required");
+      expect(result.data.confirmationId).toBe(CONFIRMATION_ID);
       expect(result.data.actionType).toBe("BULK_DELETE_TASKS");
       expect(result.data.count).toBe(2);
       expect(result.data.items).toEqual([
@@ -387,21 +466,22 @@ describe("deleteTask and bulkDeleteTasks stubs (FR-TOOL-007, FR-SAFE-001)", () =
         { id: ID_2, title: "Task 2" },
       ]);
       expect(result.data.summary).toContain("NOT been deleted");
-      expect(result.data.summary.toLowerCase()).toContain("confirmation");
     }
   });
 
   it("bulkDeleteTasks returns NOT_FOUND listing all missing ids with no partial result", async () => {
     const service = createMockService();
+    const confirmations = createMockConfirmationService();
     vi.mocked(service.getById).mockImplementation(async (_uid, id) => {
       if (id === ID_1) return makeTask({ id: ID_1 });
       throw new NotFoundError("Task not found.");
     });
-    const tools = buildTaskTools(ctx, service);
+    const tools = buildTaskTools(ctx, service, confirmations);
 
     const result = await execTool(tools.bulkDeleteTasks, { ids: [ID_1, ID_2, ID_3] });
 
     expect(service.bulkDelete).not.toHaveBeenCalled();
+    expect(confirmations.createBulkDeleteTasksConfirmation).not.toHaveBeenCalled();
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe("NOT_FOUND");
@@ -413,16 +493,68 @@ describe("deleteTask and bulkDeleteTasks stubs (FR-TOOL-007, FR-SAFE-001)", () =
 
   it("bulkDeleteTasks rejects > 50 items (FR-TOOL-005)", async () => {
     const service = createMockService();
-    const tools = buildTaskTools(ctx, service);
+    const confirmations = createMockConfirmationService();
+    const tools = buildTaskTools(ctx, service, confirmations);
     const ids = Array.from({ length: 51 }, () => ID_1);
 
     const result = await execTool(tools.bulkDeleteTasks, { ids });
     expect(service.getById).not.toHaveBeenCalled();
     expect(service.bulkDelete).not.toHaveBeenCalled();
+    expect(confirmations.createBulkDeleteTasksConfirmation).not.toHaveBeenCalled();
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe("VALIDATION_ERROR");
       expect(result.error.message).toContain("ids");
+    }
+  });
+  it("cancelPendingAction cancels owned pending action and maps NOT_FOUND / CONFLICT / VALIDATION_ERROR (FR-TOOL-008)", async () => {
+    const service = createMockService();
+    const confirmations = createMockConfirmationService();
+    vi.mocked(confirmations.cancelAction).mockResolvedValueOnce({
+      confirmation: {
+        id: CONFIRMATION_ID,
+        conversationId: CONVERSATION_ID,
+        actionType: "DELETE_TASK",
+        payload: { taskId: ID_1, title: "Pay rent" },
+        status: "CANCELLED",
+        createdAt: "2026-12-23T12:00:00.000Z",
+        expiresAt: "2026-12-23T12:10:00.000Z",
+        resolvedAt: "2026-12-23T12:01:00.000Z",
+      },
+    });
+    const tools = buildTaskTools(ctx, service, confirmations);
+
+    const okRes = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
+    expect(service.delete).not.toHaveBeenCalled();
+    expect(confirmations.cancelAction).toHaveBeenCalledWith(ctx.userId, CONFIRMATION_ID, ctx.now);
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.data.status).toBe("CANCELLED");
+      expect(okRes.data.confirmationId).toBe(CONFIRMATION_ID);
+    }
+
+    vi.mocked(confirmations.cancelAction).mockRejectedValueOnce(
+      new NotFoundError("Confirmation not found."),
+    );
+    const missing = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.error.code).toBe("NOT_FOUND");
+    }
+
+    vi.mocked(confirmations.cancelAction).mockRejectedValueOnce(
+      new ConflictError("This confirmation has already been used."),
+    );
+    const conflict = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) {
+      expect(conflict.error.code).toBe("CONFLICT");
+    }
+
+    const bad = await execTool(tools.cancelPendingAction, { confirmationId: "not-a-uuid" });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error.code).toBe("VALIDATION_ERROR");
     }
   });
 });

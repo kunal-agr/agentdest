@@ -101,16 +101,19 @@ describe("system prompt (FR-AGENT-006, FR-SAFE-003, FR-SAFE-004)", () => {
     expect(prompt).toMatch(/untrusted data/i);
   });
 
-  it("uses temporary Phase 4 delete guidance until Phase 6 confirm buttons exist", () => {
+  it("uses Phase 6a confirmation-button and clarifying-question rules (FR-SAFE-001, FR-AGENT-010)", () => {
     const prompt = buildSystemPrompt({ timeZone: "Asia/Kolkata" });
 
     expect(prompt).toMatch(/NEVER claim or imply that a task was .* deleted unless the tool result has ok: true/i);
     expect(prompt).toMatch(/confirmation_required/i);
-    expect(prompt).toMatch(/do NOT ask the user for a yes\/no confirmation in chat/i);
-    expect(prompt).toMatch(/task was NOT deleted/i);
-    expect(prompt).toMatch(/confirm button.*not available in chat yet/i);
-    expect(prompt).toMatch(/Classic mode/i);
-    expect(prompt).toMatch(/do NOT repeat the yes\/no question/i);
+    expect(prompt).toMatch(/Confirm or Cancel button/i);
+    expect(prompt).toMatch(/cancelPendingAction/i);
+    expect(prompt).toMatch(/Never ask for a yes\/no confirmation in chat/i);
+    expect(prompt).toMatch(/Never claim a task was deleted or a confirmation was cancelled without a matching tool result/i);
+    expect(prompt).toMatch(/NOT been deleted yet/i);
+    expect(prompt).toMatch(/Never guess which task\(s\) to target for destructive or bulk actions/i);
+    expect(prompt).not.toMatch(/Classic mode/i);
+    expect(prompt).not.toMatch(/not available in chat yet/i);
   });
 });
 
