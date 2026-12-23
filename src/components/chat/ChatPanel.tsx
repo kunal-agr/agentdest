@@ -24,6 +24,7 @@ import { DeleteConversationDialog } from "@/components/chat/DeleteConversationDi
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
+import { TracePanel } from "@/components/chat/TracePanel";
 import { Button } from "@/components/ui/Button";
 import {
   formatConfirmationFollowUpMessage,
@@ -513,6 +514,9 @@ function ConversationChat({
             );
           }
 
+          const isLastMessage = message.id === messages[messages.length - 1]?.id;
+          const showTrace = !(isBusy && isLastMessage);
+
           return (
             <div key={message.id} className="mr-auto w-full max-w-full space-y-2.5">
               <div className="text-xs font-medium text-muted">AgentDest</div>
@@ -533,6 +537,7 @@ function ConversationChat({
                 }
                 return null;
               })}
+              {showTrace ? <TracePanel messageId={message.id} /> : null}
             </div>
           );
         })}

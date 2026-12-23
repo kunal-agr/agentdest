@@ -31,6 +31,7 @@ function makeMessageRow(overrides: Partial<MessageRow> = {}): MessageRow {
     conversationId: CONV_ID,
     role: "user",
     parts: [{ type: "text", text: "Hello" }],
+    metadata: null,
     createdAt: NOW,
     ...overrides,
   };

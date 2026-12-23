@@ -117,6 +117,16 @@ export const conversations = pgTable(
   ],
 );
 
+export interface MessageRunMetadata {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  stepCount: number;
+  stoppedByStepLimit: boolean;
+  historyMessagesSent: number;
+  durationMs: number;
+}
+
 export const messages = pgTable(
   "messages",
   {
@@ -126,6 +136,7 @@ export const messages = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     role: messageRoleEnum("role").notNull(),
     parts: jsonb("parts").$type<unknown[]>().notNull(),
+    metadata: jsonb("metadata").$type<MessageRunMetadata | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("messages_conversation_id_created_at_idx").on(table.conversationId, table.createdAt)],
@@ -167,6 +178,33 @@ export const pendingActions = pgTable(
   (table) => [index("pending_actions_user_id_status_idx").on(table.userId, table.status)],
 );
 
+export const toolCallStatusEnum = pgEnum("tool_call_status", ["success", "error"]);
+
+export const toolCallLogs = pgTable(
+  "tool_call_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    stepIndex: integer("step_index").notNull(),
+    toolName: text("tool_name").notNull(),
+    arguments: jsonb("arguments").$type<unknown>().notNull(),
+    result: jsonb("result").$type<unknown>().notNull(),
+    status: toolCallStatusEnum("status").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("tool_call_logs_message_id_step_index_idx").on(table.messageId, table.stepIndex),
+    index("tool_call_logs_user_id_created_at_idx").on(table.userId, table.createdAt),
+  ],
+);
+
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
 export type UserRow = typeof users.$inferSelect;
@@ -177,3 +215,5 @@ export type MessageRow = typeof messages.$inferSelect;
 export type NewMessageRow = typeof messages.$inferInsert;
 export type PendingActionRow = typeof pendingActions.$inferSelect;
 export type NewPendingActionRow = typeof pendingActions.$inferInsert;
+export type ToolCallLogRow = typeof toolCallLogs.$inferSelect;
+export type NewToolCallLogRow = typeof toolCallLogs.$inferInsert;

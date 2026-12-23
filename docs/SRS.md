@@ -176,7 +176,7 @@ Every tool: validates arguments with Zod, calls exactly one `TaskService` method
 | FR-CHAT-001 | The chat panel MUST stream assistant text as it arrives and allow stopping a response. |
 | FR-CHAT-002 | Each tool call MUST be shown as a card: tool name, arguments, status (running/success/error) and result summary. |
 | FR-CHAT-003 | Switching back from Agent mode to Classic mode MUST revalidate the task list so changes made by the agent show up. |
-| FR-CHAT-004 | The UI SHOULD provide a trace view of one agent run: ordered steps, tool calls, arguments, results, duration, token usage. |
+| FR-CHAT-004 | The UI SHOULD provide a trace view of one agent run via `GET /api/messages/:id/trace`: ordered steps, tool calls, arguments, results, duration, token usage. Foreign/missing ids return 404. |
 | FR-CHAT-005 | The chat panel MUST include a conversation sidebar (new, switch, rename, delete). |
 | FR-CHAT-006 | The chat panel MUST show friendly errors and allow retry. |
 | FR-CHAT-007 | A confirmation card with **Confirm** and **Cancel** buttons MUST be shown for destructive actions and reflect the real server status (`Pending`, `Confirmed`, `Cancelled`, `Expired`) after a page reload via `GET /api/confirmations/:id`. |
@@ -298,6 +298,7 @@ All primary keys are UUIDs. All timestamps are `timestamptz` in UTC. Full column
 | `GET/PATCH/DELETE /api/conversations/:id` | Load, rename, delete |
 | `GET /api/confirmations/:id` | Read a user-bound pending action status (for reload hydration; lazy expiry) |
 | `POST /api/confirmations/:id/confirm`, `.../cancel` | Resolve a pending destructive action |
+| `GET /api/messages/:id/trace` | Read a user-bound trace of one assistant message (`tool_call_logs` + run metadata; 404 for foreign/missing) |
 
 ---
 

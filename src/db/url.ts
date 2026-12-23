@@ -23,16 +23,25 @@ export function assertDevDatabase(connectionString: string, context = "agent CLI
   }
 }
 
+export function resolveTestDatabaseUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  context = "tests",
+): string {
+  const testUrl = env.DATABASE_URL_TEST;
+  if (!testUrl) {
+    throw new Error(
+      `DATABASE_URL_TEST is required to run ${context} against todoagent_test (never falls back to DATABASE_URL).`,
+    );
+  }
+  assertNotDevDatabase(testUrl, context);
+  return testUrl;
+}
+
 export function resolveDatabaseUrl(): string {
   const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 
   if (isTestEnv) {
-    const testUrl = process.env.DATABASE_URL_TEST;
-    if (!testUrl) {
-      throw new Error("DATABASE_URL_TEST is required when running tests against PostgreSQL.");
-    }
-    assertNotDevDatabase(testUrl, "tests");
-    return testUrl;
+    return resolveTestDatabaseUrl(process.env, "tests");
   }
 
   const devUrl = process.env.DATABASE_URL;

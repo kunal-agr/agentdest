@@ -25,7 +25,8 @@ todo-agent/
 │   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
 │   ├── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
 │   ├── 0002_cute_terrax.sql          Phase 5a: message_role enum, conversations, messages (JSONB parts, ON DELETE CASCADE)
-│   └── 0003_tiresome_betty_ross.sql  Phase 6a: pending_action_status enum, pending_actions (user_id, conversation_id, payload)
+│   ├── 0003_tiresome_betty_ross.sql  Phase 6a: pending_action_status enum, pending_actions (user_id, conversation_id, payload)
+│   └── 0004_lush_umar.sql            Phase 6b: tool_call_status enum, tool_call_logs (FK cascade), nullable messages.metadata jsonb
 ├── scripts/
 │   ├── agent-cli.ts                  CLI runner against todoagent_dev (--user <users.id>, full step trace & tokens)
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST
@@ -42,6 +43,7 @@ todo-agent/
 │   │   │   │   ├── route.ts          GET /api/conversations (newest first, limit 50), POST /api/conversations
 │   │   │   │   └── [id]/route.ts     GET/PATCH/DELETE /api/conversations/:id
 │   │   │   ├── health/route.ts       GET /api/health (returns app + database connectivity status)
+│   │   │   ├── messages/[id]/trace/route.ts  GET /api/messages/:id/trace (user-bound trace + run metadata, 404 foreign/missing)
 │   │   │   └── tasks/
 │   │   │       ├── route.ts          GET /api/tasks (list/filter/sort), POST /api/tasks (create)
 │   │   │       └── [id]/
@@ -68,11 +70,13 @@ todo-agent/
 │   │   ├── logger.ts                 Structured JSON logger respecting LOG_LEVEL
 │   │   ├── rate-limit.ts             DB-backed RateLimiter & DrizzleRateLimitStore (advisory lock, cleanup)
 │   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
-│   │   └── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
+│   │   ├── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
+│   │   └── trace-api.ts              Client fetch helper for GET /api/messages/:id/trace
 │   ├── agent/
 │   │   ├── context.ts                AgentContext { userId, conversationId?, now, timezone }
 │   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
 │   │   ├── prompts.ts                System prompt (date/time/timezone, tool/search/confirmation/injection/Hinglish rules)
+│   │   ├── recorder.ts               ToolCallRecorder (wraps execute for durationMs, merges tool-error/invalid args)
 │   │   ├── result.ts                 ToolResult envelope helpers ok(), fail(), formatZodError(), mapToolError(), runTool()
 │   │   ├── run-agent.ts              Bounded agent loop (runAgentStream + runAgentText, isStepCount, step-limit notice, sanitized errors)
 │   │   └── tools/
@@ -99,6 +103,7 @@ todo-agent/
 │   │   │   ├── DeleteConversationDialog.tsx Cancel-first delete confirmation dialog (reuses Dialog.tsx)
 │   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
 │   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, renders ConfirmationCard for delete confirmations)
+│   │   │   ├── TracePanel.tsx        Collapsible per-message trace panel (plain-text JSON, 240-char truncate + Show more)
 │   │   │   └── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
@@ -119,22 +124,28 @@ todo-agent/
 │   ├── repositories/
 │   │   ├── confirmation.repository.ts ConfirmationRepository interface + Drizzle impl (lazy expiry, atomic claim, tx runner)
 │   │   ├── conversation.repository.ts ConversationRepository interface + Drizzle impl (user_id scoped, atomic append + updated_at)
-│   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, optional tx on delete/bulkDelete)
+│   │   ├── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, optional tx on delete/bulkDelete)
+│   │   └── tool-call-log.repository.ts ToolCallLogRepository interface + Drizzle impl (insertMany, findByMessageId, deleteOlderThan)
 │   ├── services/
 │   │   ├── confirmation.service.ts   ConfirmationService (10-min TTL, cap 20, atomic confirm+delete, lazy expiry)
 │   │   ├── conversation.service.ts   ConversationService, deriveTitleFromMessage, sanitizeMessagePartsForModel, trimMessagesSafely
-│   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
+│   │   ├── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
+│   │   └── tool-call-log.service.ts  ToolCallLogService (recordRun, getTraceForMessage, cleanupOldLogs 90d default)
 │   └── validation/
 │       ├── chat.schema.ts            Strict { conversationId?, message } schema (rejects client history/userId)
 │       ├── confirmation.schema.ts    UUID, action type, status, and payload schemas
 │       ├── conversation.schema.ts    UUID, create, rename, and list pagination (default limit 50, max 100) schemas
-│       └── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
+│       ├── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
+│       └── trace.schema.ts           UUID param schema for GET /api/messages/:id/trace
 ├── tests/
 │   ├── agent/
 │   │   ├── chat.route.test.ts        Mocked-model streaming route tests (auth, 400/429/503, session userId tools, UIMessage round-trip, leak checks)
 │   │   ├── model-and-prompts.test.ts Model factory, system prompt rules, chatRequestSchema unit tests
 │   │   ├── run-agent.test.ts         12 mocked-model agent loop tests (single/seq/parallel, errors, step limit, SDK validation, injection, CLI guards)
 │   │   └── tools.test.ts             21 deterministic tests for all 10 tools, schemas, imports, limits, delete stubs
+│   ├── evals/
+│   │   ├── cases.json                36 eval cases (English/Hinglish dates, bulk workflows, ambiguous, confirmations, injection, honesty)
+│   │   └── runner.ts                 Manual eval runner (`npm run eval`, todoagent_test guard, throttle + backoff, --limit/--case)
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
@@ -146,6 +157,7 @@ todo-agent/
 │   │   ├── setup.ts                  Loads .env.local, enforces assertNotDevDatabase(), sets DATABASE_URL
 │   │   ├── task.repository.test.ts   Repo tests: isolation, LIKE escaping, sorting, bulk rollback
 │   │   ├── tasks.api.test.ts         Route tests: 401 unauthenticated, two-user isolation, CRUD, no userId in DTO
+│   │   ├── tool-call-logs.test.ts    Repo + GET /api/messages/[id]/trace tests (ordering, 404/400/401, cascade, retention)
 │   │   └── tools.integration.test.ts Tool integration tests: bulkUpdate rollback, delete stubs leave DB untouched
 │   └── unit/
 │       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests (incl. details shape)
@@ -159,13 +171,16 @@ todo-agent/
 │       ├── render.tsx                Shared component-test render helper wrapped in <React.StrictMode>
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
 │       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
-│       └── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
+│       ├── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
+│       ├── tool-call-log.service.test.ts  Unit tests for ToolCallLogService (recordRun, grouping, NotFoundError, retention)
+│       └── trace-panel.test.tsx      TracePanel tests (non-UUID hidden, lazy load, plain-text XSS safety, Show more, Retry)
 └── docs/
     ├── API.md                        REST API reference (TaskDto without userId, 401 UNAUTHORIZED)
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b & 6a complete)
+    ├── EVALS.md                      Manual eval guide, flags, case format, and 90% target pass rate
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b, 6a & 6b complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

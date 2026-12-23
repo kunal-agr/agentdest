@@ -5,7 +5,15 @@ import {
   messages,
   type ConversationRow,
   type MessageRow,
+  type MessageRunMetadata,
 } from "@/db/schema";
+
+export interface AppendMessageInput {
+  id?: string;
+  role: "user" | "assistant";
+  parts: unknown[];
+  metadata?: MessageRunMetadata | null;
+}
 
 export interface ConversationRepository {
   create(userId: string, data: { title?: string | null }): Promise<ConversationRow>;
@@ -25,7 +33,7 @@ export interface ConversationRepository {
   appendMessage(
     userId: string,
     conversationId: string,
-    message: { role: "user" | "assistant"; parts: unknown[] },
+    message: AppendMessageInput,
   ): Promise<MessageRow | null>;
 }
 
@@ -118,7 +126,7 @@ export class DrizzleConversationRepository implements ConversationRepository {
   async appendMessage(
     userId: string,
     conversationId: string,
-    message: { role: "user" | "assistant"; parts: unknown[] },
+    message: AppendMessageInput,
   ): Promise<MessageRow | null> {
     const db = getDb();
     return db.transaction(async (tx) => {
@@ -135,9 +143,11 @@ export class DrizzleConversationRepository implements ConversationRepository {
       const [inserted] = await tx
         .insert(messages)
         .values({
+          ...(message.id ? { id: message.id } : {}),
           conversationId,
           role: message.role,
           parts: message.parts,
+          metadata: message.metadata ?? null,
         })
         .returning();
 

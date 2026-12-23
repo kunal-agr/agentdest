@@ -69,6 +69,7 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **3b (compl
 | `npm run test` | Unit, mocked-agent tests (no network) |
 | `npm run test:integration` | Tests against `todoagent_test` (refuses to run against `todoagent_dev`) |
 | `npm run test:live` | Real model calls (manual, costs money) |
+| `npm run eval` | Manual eval suite against `todoagent_test` (36 cases, `--limit N`, `--case <id>`; see `docs/EVALS.md`) |
 | `npm run agent:cli` | Run the agent in the terminal and print every step (requires `--user <users.id>`) |
 | `npm run db:generate` / `db:migrate` / `db:migrate:test` / `db:studio` | Database migrations (dev & test) and viewer |
 

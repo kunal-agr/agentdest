@@ -586,6 +586,267 @@ describe("Phase 3b agent loop (mocked model, no network)", () => {
       priority: "MEDIUM",
     });
   });
+
+  it("multi-step workflow: sets all overdue tasks to high priority via search then bulkUpdateTasks", async () => {
+    const service = makeMockService();
+    const overdueA = makeTaskDto({
+      id: TASK_A_ID,
+      title: "Pay electricity bill",
+      dueDate: "2026-12-20T10:00:00.000Z",
+      priority: "LOW",
+    });
+    const overdueB = makeTaskDto({
+      id: TASK_B_ID,
+      title: "Submit report",
+      dueDate: "2026-12-21T10:00:00.000Z",
+      priority: "MEDIUM",
+    });
+    service.getPending.mockResolvedValue([overdueA, overdueB]);
+    service.bulkUpdate.mockResolvedValue([
+      { ...overdueA, priority: "HIGH" },
+      { ...overdueB, priority: "HIGH" },
+    ]);
+
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doGenerate: async () => {
+        step += 1;
+        if (step === 1) {
+          return toolCallResult([
+            { toolCallId: "tc-pending", toolName: "getPendingTasks", input: {} },
+          ]);
+        }
+        if (step === 2) {
+          return toolCallResult([
+            {
+              toolCallId: "tc-bulk-prio",
+              toolName: "bulkUpdateTasks",
+              input: {
+                items: [
+                  { id: TASK_A_ID, priority: "HIGH" },
+                  { id: TASK_B_ID, priority: "HIGH" },
+                ],
+              },
+            },
+          ]);
+        }
+        return textResult("Updated 2 overdue tasks to HIGH priority.");
+      },
+    });
+
+    const result = await runAgentText({
+      ...baseOptions,
+      messages: [
+        { role: "user", parts: [{ type: "text", text: "set all overdue tasks to high priority" }] },
+      ],
+      model,
+      service: service as unknown as TaskService,
+    });
+
+    expect(service.getPending).toHaveBeenCalledTimes(1);
+    expect(service.bulkUpdate).toHaveBeenCalledWith(baseOptions.userId, {
+      items: [
+        { id: TASK_A_ID, priority: "HIGH" },
+        { id: TASK_B_ID, priority: "HIGH" },
+      ],
+    });
+    expect(result.toolCallLogs.map((l) => [l.stepIndex, l.toolName, l.status])).toEqual([
+      [1, "getPendingTasks", "success"],
+      [2, "bulkUpdateTasks", "success"],
+    ]);
+    expect(result.text).toContain("HIGH priority");
+  });
+
+  it("multi-step workflow: completes all tasks about shopping via search then bulkUpdateTasks", async () => {
+    const service = makeMockService();
+    const shopA = makeTaskDto({ id: TASK_A_ID, title: "Shopping: groceries" });
+    const shopB = makeTaskDto({ id: TASK_B_ID, title: "Weekend shopping list" });
+    service.list.mockResolvedValue([shopA, shopB]);
+    service.bulkUpdate.mockResolvedValue([
+      { ...shopA, completed: true },
+      { ...shopB, completed: true },
+    ]);
+
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doGenerate: async () => {
+        step += 1;
+        if (step === 1) {
+          return toolCallResult([
+            { toolCallId: "tc-search", toolName: "getAllTasks", input: { search: "shopping" } },
+          ]);
+        }
+        if (step === 2) {
+          return toolCallResult([
+            {
+              toolCallId: "tc-bulk-done",
+              toolName: "bulkUpdateTasks",
+              input: {
+                items: [
+                  { id: TASK_A_ID, completed: true },
+                  { id: TASK_B_ID, completed: true },
+                ],
+              },
+            },
+          ]);
+        }
+        return textResult("Completed 2 shopping tasks.");
+      },
+    });
+
+    const result = await runAgentText({
+      ...baseOptions,
+      messages: [
+        { role: "user", parts: [{ type: "text", text: "complete all tasks about shopping" }] },
+      ],
+      model,
+      service: service as unknown as TaskService,
+    });
+
+    expect(service.list).toHaveBeenCalledWith(
+      baseOptions.userId,
+      expect.objectContaining({ q: "shopping" }),
+    );
+    expect(service.bulkUpdate).toHaveBeenCalledWith(baseOptions.userId, {
+      items: [
+        { id: TASK_A_ID, completed: true },
+        { id: TASK_B_ID, completed: true },
+      ],
+    });
+    expect(result.toolCallLogs.map((l) => [l.stepIndex, l.toolName, l.status])).toEqual([
+      [1, "getAllTasks", "success"],
+      [2, "bulkUpdateTasks", "success"],
+    ]);
+  });
+
+  it("ambiguous match asks a clarifying question without mutating tasks (FR-AGENT-010)", async () => {
+    const service = makeMockService();
+    service.list.mockResolvedValue([
+      makeTaskDto({ id: TASK_A_ID, title: "Call dentist" }),
+      makeTaskDto({ id: TASK_B_ID, title: "Call mom" }),
+    ]);
+
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doGenerate: async () => {
+        step += 1;
+        if (step === 1) {
+          return toolCallResult([
+            { toolCallId: "tc-search", toolName: "getAllTasks", input: { search: "call" } },
+          ]);
+        }
+        return textResult(
+          "I found 2 matching tasks: 'Call dentist' and 'Call mom'. Which one should I complete?",
+        );
+      },
+    });
+
+    const result = await runAgentText({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "complete the call task" }] }],
+      model,
+      service: service as unknown as TaskService,
+    });
+
+    expect(service.complete).not.toHaveBeenCalled();
+    expect(service.update).not.toHaveBeenCalled();
+    expect(service.bulkUpdate).not.toHaveBeenCalled();
+    expect(result.text).toContain("Which one");
+    expect(result.toolCallLogs).toHaveLength(1);
+    expect(result.toolCallLogs[0]).toMatchObject({
+      stepIndex: 1,
+      toolName: "getAllTasks",
+      status: "success",
+    });
+  });
+
+  it("recorder captures stepIndex, durationMs, ok:false, thrown errors, and SDK-rejected invalid args in order (FR-TOOL-004)", async () => {
+    const service = makeMockService();
+    service.getPending.mockResolvedValue([makeTaskDto()]);
+    service.getById.mockRejectedValueOnce(new NotFoundError("Task not found."));
+    service.complete.mockRejectedValueOnce(new Error("Unexpected database failure"));
+
+    // Deterministic monotonic clock:
+    // runStart=0, tc-ok(10->35=25ms), tc-notfound(40->55=15ms), tc-thrown(60->100=40ms), runEnd=150
+    const ticks = [0, 10, 35, 40, 55, 60, 100, 150];
+    let tickIdx = 0;
+    const clockMs = () => ticks[tickIdx++] ?? 150;
+
+    let step = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doGenerate: async () => {
+        step += 1;
+        if (step === 1) {
+          return toolCallResult([
+            { toolCallId: "tc-ok", toolName: "getPendingTasks", input: {} },
+          ]);
+        }
+        if (step === 2) {
+          return toolCallResult([
+            { toolCallId: "tc-notfound", toolName: "getTaskById", input: { id: TASK_B_ID } },
+            { toolCallId: "tc-invalid", toolName: "createTask", input: { title: "" } },
+          ]);
+        }
+        if (step === 3) {
+          return toolCallResult([
+            { toolCallId: "tc-thrown", toolName: "completeTask", input: { id: TASK_A_ID } },
+          ]);
+        }
+        return textResult("Done reporting outcomes honestly.");
+      },
+    });
+
+    const result = await runAgentText({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "Run mixed tool steps" }] }],
+      model,
+      service: service as unknown as TaskService,
+      clockMs,
+    });
+
+    expect(result.toolCallLogs).toHaveLength(4);
+    expect(result.toolCallLogs[0]).toMatchObject({
+      stepIndex: 1,
+      toolName: "getPendingTasks",
+      status: "success",
+      durationMs: 25,
+    });
+    expect(result.toolCallLogs[1]).toMatchObject({
+      stepIndex: 2,
+      toolName: "getTaskById",
+      status: "error",
+      durationMs: 15,
+      result: { ok: false, error: { code: "NOT_FOUND" } },
+    });
+    expect(result.toolCallLogs[2]).toMatchObject({
+      stepIndex: 2,
+      toolName: "createTask",
+      status: "error",
+      durationMs: 0,
+      result: { ok: false, error: { code: "TOOL_ERROR" } },
+    });
+    expect(result.toolCallLogs[3]).toMatchObject({
+      stepIndex: 3,
+      toolName: "completeTask",
+      status: "error",
+      durationMs: 40,
+      result: { ok: false, error: { code: "INTERNAL" } },
+    });
+    expect(result.metadata).toMatchObject({
+      stepCount: 4,
+      stoppedByStepLimit: false,
+      historyMessagesSent: 1,
+      durationMs: 150,
+    });
+  });
 });
 
 describe("Agent CLI guards and argument parsing", () => {

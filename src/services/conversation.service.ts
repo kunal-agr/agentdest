@@ -1,4 +1,4 @@
-import type { ConversationRow, MessageRow } from "@/db/schema";
+import type { ConversationRow, MessageRow, MessageRunMetadata } from "@/db/schema";
 import { NotFoundError } from "@/lib/errors";
 import {
   conversationRepository,
@@ -279,11 +279,14 @@ export class ConversationService {
     userId: string,
     conversationId: string,
     parts: unknown[],
+    options?: { id?: string; metadata?: MessageRunMetadata | null },
   ): Promise<MessageDto> {
     const validId = conversationIdSchema.parse(conversationId);
     const inserted = await this.repo.appendMessage(userId, validId, {
+      ...(options?.id ? { id: options.id } : {}),
       role: "assistant",
       parts,
+      metadata: options?.metadata ?? null,
     });
     if (!inserted) {
       throw new NotFoundError("Conversation not found.");

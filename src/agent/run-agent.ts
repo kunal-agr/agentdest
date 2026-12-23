@@ -15,6 +15,7 @@ import {
 } from "ai";
 import type { AgentContext } from "@/agent/context";
 import { buildSystemPrompt } from "@/agent/prompts";
+import { ToolCallRecorder } from "@/agent/recorder";
 import { buildTaskTools } from "@/agent/tools";
 import { getEnv } from "@/lib/env";
 import { ModelUnavailableError } from "@/lib/errors";
@@ -25,6 +26,10 @@ import {
 } from "@/services/conversation.service";
 import type { ConfirmationService } from "@/services/confirmation.service";
 import type { TaskService } from "@/services/task.service";
+import type {
+  MessageRunMetadata,
+  ToolCallLogEntryInput,
+} from "@/services/tool-call-log.service";
 
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
 
@@ -138,6 +143,8 @@ export type AgentStreamOutcome = "completed" | "aborted" | "error";
 export interface AgentStreamFinishEvent {
   outcome: AgentStreamOutcome;
   parts: unknown[];
+  metadata: MessageRunMetadata;
+  toolCallLogs: ToolCallLogEntryInput[];
 }
 
 export interface AgentRunOptions {
@@ -145,6 +152,7 @@ export interface AgentRunOptions {
   model: LanguageModel;
   userId: string;
   conversationId?: string;
+  assistantMessageId?: string;
   requestId: string;
   now?: Date;
   timeZone?: string;
@@ -157,6 +165,8 @@ export interface AgentRunOptions {
   service?: TaskService;
   /** Optional ConfirmationService override for deterministic unit/agent tests. */
   confirmations?: ConfirmationService;
+  /** Optional monotonic clock for deterministic recorder duration tests. */
+  clockMs?: () => number;
   /** Called exactly once when runAgentStream ends (normal finish, abort, or error). */
   onFinish?: (event: AgentStreamFinishEvent) => Promise<void> | void;
 }
@@ -286,6 +296,48 @@ class AssistantPartsCollector {
   }
 }
 
+function normalizeUsage(usage: LanguageModelUsage | undefined): {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+} {
+  const inputTokens = usage?.inputTokens ?? 0;
+  const outputTokens = usage?.outputTokens ?? 0;
+  const totalTokens = usage?.totalTokens ?? inputTokens + outputTokens;
+  return { inputTokens, outputTokens, totalTokens };
+}
+
+function logRunSummary(params: {
+  requestId: string;
+  conversationId?: string;
+  messageId?: string;
+  outcome: AgentStreamOutcome;
+  metadata: MessageRunMetadata;
+  maxHistoryMessages: number;
+  maxSteps: number;
+  maxOutputTokens: number;
+  toolCallCount: number;
+}): void {
+  // Structured observability log without full prompts or task descriptions (SECURITY.md §6, NFR-COST-001, NFR-OBS-001).
+  logger.info("Agent run completed", {
+    requestId: params.requestId,
+    ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+    ...(params.messageId ? { messageId: params.messageId } : {}),
+    outcome: params.outcome,
+    inputTokens: params.metadata.inputTokens,
+    outputTokens: params.metadata.outputTokens,
+    totalTokens: params.metadata.totalTokens,
+    stepCount: params.metadata.stepCount,
+    stoppedByStepLimit: params.metadata.stoppedByStepLimit,
+    historyMessagesSent: params.metadata.historyMessagesSent,
+    maxHistoryMessages: params.maxHistoryMessages,
+    maxSteps: params.maxSteps,
+    maxOutputTokens: params.maxOutputTokens,
+    toolCallCount: params.toolCallCount,
+    durationMs: params.metadata.durationMs,
+  });
+}
+
 async function prepareAgentRun(options: AgentRunOptions) {
   const needsEnv =
     options.timeZone === undefined ||
@@ -316,7 +368,9 @@ async function prepareAgentRun(options: AgentRunOptions) {
     now,
     timezone: timeZone,
   };
-  const tools = buildTaskTools(ctx, options.service, options.confirmations);
+  const recorder = new ToolCallRecorder(options.clockMs);
+  const rawTools = buildTaskTools(ctx, options.service, options.confirmations);
+  const tools = recorder.wrapTools(rawTools);
 
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal = options.abortSignal
@@ -327,6 +381,9 @@ async function prepareAgentRun(options: AgentRunOptions) {
     modelMessages,
     instructions,
     tools,
+    recorder,
+    historyMessagesSent: trimmedMessages.length,
+    maxHistoryMessages,
     maxOutputTokens,
     maxSteps,
     abortSignal: combinedSignal,
@@ -338,6 +395,8 @@ async function prepareAgentRun(options: AgentRunOptions) {
  */
 export async function runAgentStream(options: AgentRunOptions): Promise<Response> {
   const prepared = await prepareAgentRun(options);
+  const nowFn = options.clockMs ?? (() => performance.now());
+  const runStartedAt = nowFn();
 
   const result = streamText({
     model: options.model,
@@ -362,11 +421,58 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
   let finishCalled = false;
 
   const invokeFinishOnce = async (outcome: AgentStreamOutcome) => {
-    if (finishCalled || !options.onFinish) return;
+    if (finishCalled) return;
     finishCalled = true;
+
     const parts = collector.buildFinalParts(outcome);
+    const durationMs = Math.max(0, Math.round(nowFn() - runStartedAt));
+
+    let toolCallLogs: ToolCallLogEntryInput[] = [];
+    let stepCount = 0;
+    let stoppedByStepLimit = false;
+    let usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
     try {
-      await options.onFinish({ outcome, parts });
+      const steps = await result.steps;
+      stepCount = steps.length;
+      stoppedByStepLimit = isStoppedByStepLimit(steps, prepared.maxSteps);
+      toolCallLogs = prepared.recorder.buildLogEntries(steps);
+    } catch {
+      // Stream aborted or errored before steps settled; keep empty/partial summary.
+    }
+
+    try {
+      const rawUsage = await result.totalUsage;
+      usage = normalizeUsage(rawUsage);
+    } catch {
+      // Usage unavailable on aborted/errored streams.
+    }
+
+    const metadata: MessageRunMetadata = {
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      totalTokens: usage.totalTokens,
+      stepCount,
+      stoppedByStepLimit,
+      historyMessagesSent: prepared.historyMessagesSent,
+      durationMs,
+    };
+
+    logRunSummary({
+      requestId: options.requestId,
+      conversationId: options.conversationId,
+      messageId: options.assistantMessageId,
+      outcome,
+      metadata,
+      maxHistoryMessages: prepared.maxHistoryMessages,
+      maxSteps: prepared.maxSteps,
+      maxOutputTokens: prepared.maxOutputTokens,
+      toolCallCount: toolCallLogs.length,
+    });
+
+    if (!options.onFinish) return;
+    try {
+      await options.onFinish({ outcome, parts, metadata, toolCallLogs });
     } catch (error) {
       logger.error("Failed to persist assistant message", {
         requestId: options.requestId,
@@ -376,6 +482,7 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
   };
 
   const wrappedStream = createUIMessageStream({
+    generateId: options.assistantMessageId ? () => options.assistantMessageId! : undefined,
     execute: async ({ writer }) => {
       let caughtError = false;
       try {
@@ -428,6 +535,9 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
   if (options.conversationId) {
     headers["x-conversation-id"] = options.conversationId;
   }
+  if (options.assistantMessageId) {
+    headers["x-assistant-message-id"] = options.assistantMessageId;
+  }
 
   return createUIMessageStreamResponse({
     stream: wrappedStream,
@@ -456,6 +566,8 @@ export interface AgentTextRunResult {
   stepCount: number;
   stoppedByLimit: boolean;
   usage: LanguageModelUsage;
+  metadata: MessageRunMetadata;
+  toolCallLogs: ToolCallLogEntryInput[];
 }
 
 function extractStepTrace<TOOLS extends ToolSet>(
@@ -510,6 +622,8 @@ function extractStepTrace<TOOLS extends ToolSet>(
  */
 export async function runAgentText(options: AgentRunOptions): Promise<AgentTextRunResult> {
   const prepared = await prepareAgentRun(options);
+  const nowFn = options.clockMs ?? (() => performance.now());
+  const runStartedAt = nowFn();
 
   const result = await generateText({
     model: options.model,
@@ -522,6 +636,7 @@ export async function runAgentText(options: AgentRunOptions): Promise<AgentTextR
     abortSignal: prepared.abortSignal,
   });
 
+  const durationMs = Math.max(0, Math.round(nowFn() - runStartedAt));
   const stoppedByLimit = isStoppedByStepLimit(result.steps, prepared.maxSteps);
   const limitMessage = stoppedByLimit
     ? buildStepLimitMessage(prepared.maxSteps, result.steps)
@@ -533,11 +648,37 @@ export async function runAgentText(options: AgentRunOptions): Promise<AgentTextR
       : limitMessage
     : result.text;
 
+  const usage = normalizeUsage(result.totalUsage);
+  const toolCallLogs = prepared.recorder.buildLogEntries(result.steps);
+  const metadata: MessageRunMetadata = {
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    totalTokens: usage.totalTokens,
+    stepCount: result.steps.length,
+    stoppedByStepLimit: stoppedByLimit,
+    historyMessagesSent: prepared.historyMessagesSent,
+    durationMs,
+  };
+
+  logRunSummary({
+    requestId: options.requestId,
+    conversationId: options.conversationId,
+    messageId: options.assistantMessageId,
+    outcome: "completed",
+    metadata,
+    maxHistoryMessages: prepared.maxHistoryMessages,
+    maxSteps: prepared.maxSteps,
+    maxOutputTokens: prepared.maxOutputTokens,
+    toolCallCount: toolCallLogs.length,
+  });
+
   return {
     text,
     steps: extractStepTrace(result.steps),
     stepCount: result.steps.length,
     stoppedByLimit,
     usage: result.totalUsage,
+    metadata,
+    toolCallLogs,
   };
 }

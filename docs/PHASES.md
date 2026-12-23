@@ -221,11 +221,11 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 **Goal:** full observability, eval suite, and limit enforcement logging.
 **Covers:** FR-TOOL-004, FR-CHAT-004, NFR-COST-001, NFR-OBS-001.
 
-- [ ] Migration: `tool_call_logs`
-- [ ] Multi-step scenarios work: "set all overdue tasks to high priority", "complete all tasks about shopping"
-- [ ] Tool call logging and a TracePanel (steps, arguments, results, duration, token usage)
-- [ ] `docs/EVALS.md` and `tests/evals` with 30 to 50 cases (prompt, expected tools, expected final state); runner prints a pass rate (include: "user says no after `confirmation_required`: the final reply may claim cancellation only if `cancelPendingAction` returned `ok: true`")
-- [ ] Limits enforced and logged: steps, history, output tokens
+- [x] Migration: `tool_call_logs` (plus nullable `messages.metadata` jsonb for run summary/tokens)
+- [x] Multi-step scenarios work: "set all overdue tasks to high priority", "complete all tasks about shopping"
+- [x] Tool call logging and a TracePanel (steps, arguments, results, duration, token usage)
+- [x] `docs/EVALS.md` and `tests/evals` with 30 to 50 cases (36 cases; prompt, expected tools, expected final state); runner prints a pass rate (include: "user says no after `confirmation_required`: the final reply may claim cancellation only if `cancelPendingAction` returned `ok: true`")
+- [x] Limits enforced and logged: steps, history, output tokens
 
 **Done when:** evals reach the agreed pass rate (set a number with the developer, for example 90%); trace view shows a full multi-step run.
 

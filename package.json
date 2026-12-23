@@ -17,6 +17,7 @@
     "db:migrate:test": "tsx scripts/migrate-test.ts",
     "db:studio": "drizzle-kit studio",
     "agent:cli": "tsx scripts/agent-cli.ts",
+    "eval": "tsx tests/evals/runner.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

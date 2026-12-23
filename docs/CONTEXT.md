@@ -5,12 +5,24 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 6a (complete)
-- **Next step:** Begin Phase 6b (Trace, logs, evals and limits logging) — start a new session with `hello boss`, show the Phase 6b implementation plan (`tool_call_logs` migration, `TracePanel`, multi-step workflows, `docs/EVALS.md` & `tests/evals` with 30–50 cases, and limit enforcement logging), and wait for approval before writing code.
+- **Current phase:** 6b (complete)
+- **Next step:** Run manual evals (`npm run eval`) when ready to verify the 90% target pass rate, then begin **Phase 7 (Voice)** — start a new session with `hello boss`, show the Phase 7 implementation plan (`VoiceButton`, browser speech recognition with `en-IN`/`hi-IN`, auto-send default off, optional speak-back, unsupported-browser fallback), and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 6a (Confirmation flow and safety)** end to end (no new dependencies):
+- Completed **Phase 6b (Trace, logs, evals and limits logging)** end to end (no new dependencies):
+  - Added `tool_call_status` enum, `tool_call_logs` table (FK `ON DELETE CASCADE` to `conversations` & `messages`, indexes `(message_id, step_index)` and `(user_id, created_at)`), and nullable `messages.metadata` jsonb (`MessageRunMetadata`) in `src/db/schema.ts`. Generated `drizzle/0004_lush_umar.sql` and applied it to `todoagent_dev` and `todoagent_test`.
+  - Created `src/validation/trace.schema.ts`, `src/repositories/tool-call-log.repository.ts`, and `src/services/tool-call-log.service.ts` (`recordRun`, `getTraceForMessage`, `cleanupOldLogs` defaulting to 90-day retention). Re-exported `MessageRunMetadata` from `tool-call-log.service.ts` so `src/agent/run-agent.ts` keeps strict ESLint layer boundaries.
+  - Updated `src/repositories/conversation.repository.ts` and `src/services/conversation.service.ts` so `appendAssistantMessage` accepts explicit `id` and `metadata`.
+  - Created `src/agent/recorder.ts` (`ToolCallRecorder`) wrapping tool `execute` calls to measure exact `durationMs` and merging with `step.content` (`tool-result` / `tool-error`) so `success`, `ok: false`, thrown errors, and SDK-rejected invalid-argument calls are all recorded in order.
+  - Updated `src/agent/run-agent.ts` (`generateId` so live streamed messages share the DB UUID, returns `metadata` + `toolCallLogs`, emits structured `logger.info("Agent run completed", ...)` with `requestId`, token counts, steps, `stoppedByStepLimit`, history window, limits, and duration — no full prompts or task descriptions at `info` level).
+  - Updated `src/app/api/chat/route.ts` to generate `assistantMessageId` up front, persist assistant message + `metadata` first, then record `tool_call_logs` best-effort inside `try/catch`.
+  - Added read-only, user-bound `GET /api/messages/[id]/trace` (`400` invalid UUID, `401` unauthenticated, `404` missing/foreign), `src/lib/trace-api.ts`, and collapsible `src/components/chat/TracePanel.tsx` (`DESIGN.md` semantic tokens, plain-text `<pre>`, truncation at 240 chars with Show more / Show less), wired into `src/components/chat/ChatPanel.tsx` for settled assistant messages.
+  - Added 36 eval cases in `tests/evals/cases.json` and manual runner `tests/evals/runner.ts` (`npm run eval` in `package.json`, `assertNotDevDatabase()`, `todoagent_test` only, planned case/call estimate without prompting, 2s throttle + exponential backoff on `429`, `--limit N`, `--case <id>`, 90% target pass rate, token/call cost summary). Documented in `docs/EVALS.md`.
+  - Added multi-step workflow + `ToolCallRecorder` tests in `tests/agent/run-agent.test.ts`, unit tests in `tests/unit/tool-call-log.service.test.ts`, component tests in `tests/unit/trace-panel.test.tsx`, and integration tests in `tests/integration/tool-call-logs.test.ts`. Updated `docs/SRS.md`, `docs/PHASES.md`, `docs/PROGRESS.md`, `docs/TECHNICAL_DEPTH.md`, and `README.md`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test:coverage` (16 files, 149/149; `tool-call-log.service.ts` 93.1% lines, `confirmation.service.ts` 96.51% lines, `task.service.ts` 100% lines, `conversation.service.ts` 82.1% lines, all services 91.23% lines), and `npm run test:integration` (9 files, 37/37 serially on `todoagent_test`).
+  - Did **not** run `npm run eval` against the real model yet (left for manual run by developer).
+- Previously completed **Phase 6a (Confirmation flow and safety)** end to end (no new dependencies):
   - Split Phase 6 in `docs/PHASES.md` and `docs/PROGRESS.md` into **Phase 6a: Confirmation flow and safety** (complete) and **Phase 6b: Trace, logs, evals and limits logging** (next).
   - Updated `docs/SRS.md` §7.1, `FR-SAFE-002`, and `FR-CHAT-007` for `GET /api/confirmations/:id`.
   - Wrote ADR `docs/adr/0001-pending-actions-over-sdk-tool-approval.md` recording the decision to keep `pending_actions` over AI SDK v7 tool approval.
@@ -103,5 +115,5 @@ Update this file at the end of every session (`bye boss`).
 
 ## Open items for upcoming phases
 
-- **Manual check (optional before Phase 5):** Run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev` to inspect live step traces and token usage, and test the manual English/Hinglish prompts listed in `README.md` in Agent mode.
-- **Phase 6b:** Add `tool_call_logs`, `TracePanel`, multi-step workflows, `docs/EVALS.md` & `tests/evals`, and limit enforcement logging.
+- **Manual check:** Run `npm run eval -- --limit 5` (and then `npm run eval`) against `todoagent_test` to check the 90% target pass rate, and optionally run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev`.
+- **Phase 7:** Add `VoiceButton`, browser speech recognition (`en-IN`, `hi-IN`), optional speak-back, unsupported-browser fallback, and Hinglish manual test notes.

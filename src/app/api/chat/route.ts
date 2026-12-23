@@ -4,8 +4,10 @@ import { getCurrentUserId } from "@/lib/current-user";
 import { getEnv } from "@/lib/env";
 import { ModelUnavailableError } from "@/lib/errors";
 import { handleRoute, parseJsonBody } from "@/lib/http";
+import { logger } from "@/lib/logger";
 import { getDefaultRateLimiter } from "@/lib/rate-limit";
 import { conversationService, extractTextFromParts } from "@/services/conversation.service";
+import { toolCallLogService } from "@/services/tool-call-log.service";
 import { chatRequestSchema } from "@/validation/chat.schema";
 
 export const dynamic = "force-dynamic";
@@ -54,33 +56,60 @@ export const POST = handleRoute(async (request, { requestId }) => {
     },
   ];
 
-  // 7. Stream agent response and persist assistant message (or early-stop/error note) on finish
+  // 7. Stream agent response, persist assistant message + metadata, then record tool_call_logs (best-effort)
+  const assistantMessageId = crypto.randomUUID();
   try {
     return await runAgentStream({
       messages: combinedMessages,
       model,
       userId,
       conversationId: conversation.id,
+      assistantMessageId,
       requestId,
       maxHistoryMessages,
       abortSignal: request.signal,
-      onFinish: async ({ parts }) => {
-        if (parts.length === 0) {
-          await conversationService.appendAssistantMessage(userId, conversation.id, [
-            { type: "text", text: "Done." },
-          ]);
-          return;
+      onFinish: async ({ parts, metadata, toolCallLogs }) => {
+        const persistedParts =
+          parts.length === 0 ? [{ type: "text", text: "Done." }] : parts;
+        await conversationService.appendAssistantMessage(
+          userId,
+          conversation.id,
+          persistedParts,
+          { id: assistantMessageId, metadata },
+        );
+
+        if (toolCallLogs.length > 0) {
+          try {
+            await toolCallLogService.recordRun({
+              userId,
+              conversationId: conversation.id,
+              messageId: assistantMessageId,
+              entries: toolCallLogs,
+            });
+          } catch (logError) {
+            // Tool call logging is best-effort and must never break a chat request (FR-TOOL-004).
+            logger.error("Failed to record tool call logs", {
+              requestId,
+              conversationId: conversation.id,
+              messageId: assistantMessageId,
+              errorName: logError instanceof Error ? logError.name : "UnknownError",
+            });
+          }
         }
-        await conversationService.appendAssistantMessage(userId, conversation.id, parts);
       },
     });
   } catch (error) {
-    await conversationService.appendAssistantMessage(userId, conversation.id, [
-      {
-        type: "text",
-        text: "Sorry, I couldn't finish responding because of an error. Please try again.",
-      },
-    ]);
+    await conversationService.appendAssistantMessage(
+      userId,
+      conversation.id,
+      [
+        {
+          type: "text",
+          text: "Sorry, I couldn't finish responding because of an error. Please try again.",
+        },
+      ],
+      { id: assistantMessageId },
+    );
     const message = handleModelError(error, requestId);
     throw new ModelUnavailableError(message);
   }

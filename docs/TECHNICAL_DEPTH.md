@@ -49,6 +49,9 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Empty new chat on page load | `ChatPanel` starts with an empty new chat while sidebar loads `/api/conversations` | Avoids extra `GET /api/conversations/[id]` waterfall on load and prevents accidentally appending unrelated commands to old threads |
 | Keyed `ConversationChat` instance | Inner chat component keyed by `chatSlot.key` instead of `setMessages` | Cleanly unmounts/disposes old `useChat` and transport on switch so late stream chunks/headers can never leak into a newly selected conversation; `dailyCap` lives in outer `ChatPanel` so New chat never clears it |
 | Keep `pending_actions` over SDK tool approval (ADR 0001) | Dedicated `pending_actions` table + `GET/POST /api/confirmations/[id]` (10-min TTL, lazy expiry, cap 20 active `PENDING`/user, single atomic tx with `taskService.delete`/`bulkDelete`) | Enforces expiry, single-use concurrency safety, user binding, and reload status independent of AI SDK version or chat stream state |
+| Nullable `messages.metadata` jsonb for run summary | Store `{ inputTokens, outputTokens, totalTokens, stepCount, stoppedByStepLimit, historyMessagesSent, durationMs }` on `messages` instead of a `data-trace` message part | Read directly by `GET /api/messages/[id]/trace`, works even with 0 tool calls, and can never leak into model messages |
+| `tool_call_logs` retention & best-effort writes | FK `ON DELETE CASCADE` to `conversations` & `messages` + `cleanupOldLogs(90)` helper; `recordRun` wrapped in `try/catch` in `POST /api/chat` | Deleting a conversation cleans up logs automatically; logging failures never break chat requests (`FR-TOOL-004`) |
+| Eval target pass rate (Phase 6b) | **90%** across 36 cases in `tests/evals/cases.json` (manual `npm run eval`, `todoagent_test` only) | Balances real-model non-determinism with strong tool-selection, workflow, injection, and honesty guarantees |
 
 ## Learnings
 
