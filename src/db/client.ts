@@ -12,8 +12,12 @@ const globalForDb = globalThis as typeof globalThis & {
 
 function getPool(): Pool {
   if (!globalForDb.__todoAgentPool) {
+    const isProduction = process.env.NODE_ENV === "production";
     globalForDb.__todoAgentPool = new Pool({
       connectionString: resolveDatabaseUrl(),
+      max: isProduction ? 5 : 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
     });
   }
   return globalForDb.__todoAgentPool;

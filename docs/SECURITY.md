@@ -53,6 +53,6 @@ The system prompt reduces risk but is not a security boundary. Real protection c
 **Remaining for Phase 8 (deployment):**
 - [ ] Production keys separate; secrets set in Vercel's secret store
 - [ ] Google OAuth redirect URI configured for the Vercel URL
-- [ ] CORS and allowed origins reviewed
-- [ ] Hosted database (Neon / Supabase) not publicly open; use pooled connection for runtime and direct connection for migrations
-- [ ] Audit log retention for `tool_call_logs` reviewed
+- [x] CORS / same-origin checks and security headers configured (`next.config.ts` headers + `assertSameOrigin()` on mutating `/api/*` except `/api/auth/*`)
+- [ ] Hosted database (Supabase) not publicly open; use transaction pooler (`6543`) for runtime and session pooler (`5432`) for manual migrations
+- [ ] Audit log retention for `tool_call_logs` reviewed (`cleanupOldLogs(90)` helper exists; scheduled cron deferred)

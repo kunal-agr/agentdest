@@ -100,6 +100,11 @@ export function LoginCard({ initialError = null }: LoginCardProps) {
           </>
         )}
       </button>
+
+      <p className="mt-4 text-xs leading-5 text-muted">
+        Demo app: please do not store sensitive, confidential, or regulated personal data in tasks
+        or chat messages.
+      </p>
     </div>
   );
 }

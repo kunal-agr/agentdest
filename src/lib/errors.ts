@@ -1,6 +1,7 @@
 export type ErrorCode =
   | "VALIDATION_ERROR"
   | "UNAUTHORIZED"
+  | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
@@ -30,6 +31,12 @@ export class ValidationError extends AppError {
 export class UnauthorizedError extends AppError {
   constructor(message = "Authentication required.") {
     super("UNAUTHORIZED", message, 401);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = "Cross-origin request rejected.") {
+    super("FORBIDDEN", message, 403);
   }
 }
 

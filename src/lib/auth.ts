@@ -8,6 +8,7 @@ let cachedAuth: NextAuthResult | null = null;
 
 function createAuthConfig(): NextAuthConfig {
   return {
+    trustHost: true,
     adapter: DrizzleAdapter(getDb(), {
       usersTable: users,
       accountsTable: accounts,

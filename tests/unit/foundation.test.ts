@@ -3,7 +3,7 @@ import { z } from "zod";
 import { assertNotDevDatabase } from "@/db/url";
 import { parseEnv } from "@/lib/env";
 import { NotFoundError } from "@/lib/errors";
-import { mapErrorToResponse } from "@/lib/http";
+import { assertSameOrigin, handleRoute, mapErrorToResponse } from "@/lib/http";
 
 describe("Foundation unit tests (NFR-MAINT-001)", () => {
   it("parses valid minimal environment variables", () => {
@@ -43,5 +43,98 @@ describe("Foundation unit tests (NFR-MAINT-001)", () => {
       expect(body.error.code).toBe("VALIDATION_ERROR");
       expect(body.error.details.title).toBeDefined();
     }
+  });
+});
+
+describe("Same-origin check (Phase 8 CSRF defense-in-depth)", () => {
+  it("allows GET requests and mutating requests with no Origin header", () => {
+    expect(() =>
+      assertSameOrigin(
+        new Request("https://app.example.com/api/tasks", {
+          method: "GET",
+          headers: { origin: "https://evil.example.com", host: "app.example.com" },
+        }),
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      assertSameOrigin(
+        new Request("https://app.example.com/api/chat", {
+          method: "POST",
+          headers: { host: "app.example.com" },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("exempts /api/auth/* routes", () => {
+    expect(() =>
+      assertSameOrigin(
+        new Request("https://app.example.com/api/auth/callback/google", {
+          method: "POST",
+          headers: { origin: "https://accounts.google.com", host: "app.example.com" },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("allows matching Host (dev localhost), x-forwarded-host, and AUTH_URL", () => {
+    expect(() =>
+      assertSameOrigin(
+        new Request("http://localhost:3000/api/confirmations/123/confirm", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", host: "localhost:3000" },
+        }),
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      assertSameOrigin(
+        new Request("https://internal.local/api/chat", {
+          method: "POST",
+          headers: {
+            origin: "https://todo-agent.vercel.app",
+            "x-forwarded-host": "todo-agent.vercel.app, proxy.internal",
+            host: "internal.local",
+          },
+        }),
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      assertSameOrigin(
+        new Request("https://internal.local/api/tasks/123", {
+          method: "PATCH",
+          headers: { origin: "https://todo.custom.dev", host: "internal.local" },
+        }),
+        "https://todo.custom.dev",
+      ),
+    ).not.toThrow();
+  });
+
+  it("rejects mismatched or malformed Origin with 403 FORBIDDEN in handleRoute", async () => {
+    const route = handleRoute(async () => new Response("ok", { status: 200 }));
+
+    const crossOrigin = await route(
+      new Request("https://app.example.com/api/confirmations/123/confirm", {
+        method: "POST",
+        headers: { origin: "https://evil.example.com", host: "app.example.com" },
+      }),
+    );
+    expect(crossOrigin.status).toBe(403);
+    await expect(crossOrigin.json()).resolves.toEqual({
+      error: {
+        code: "FORBIDDEN",
+        message: "Cross-origin request rejected.",
+      },
+    });
+
+    const malformedOrigin = await route(
+      new Request("https://app.example.com/api/chat", {
+        method: "POST",
+        headers: { origin: "not-a-valid-url", host: "app.example.com" },
+      }),
+    );
+    expect(malformedOrigin.status).toBe(403);
   });
 });

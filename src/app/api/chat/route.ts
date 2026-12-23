@@ -11,6 +11,8 @@ import { toolCallLogService } from "@/services/tool-call-log.service";
 import { chatRequestSchema } from "@/validation/chat.schema";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export const POST = handleRoute(async (request, { requestId }) => {
   // 1. Auth

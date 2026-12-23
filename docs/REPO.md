@@ -178,6 +178,7 @@ todo-agent/
     ├── API.md                        REST API reference (TaskDto without userId, 401 UNAUTHORIZED)
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
+    ├── DEPLOY.md                     Vercel + Supabase production deployment runbook, env vars, migrations, rollback
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
     ├── EVALS.md                      Manual eval guide, flags, case format, and 90% target pass rate
     ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b, 6a & 6b complete)

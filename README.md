@@ -18,6 +18,7 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **3b (compl
 | [`AGENTS.md`](AGENTS.md) | Rules for AI coding agents and session protocol |
 | [`docs/SRS.md`](docs/SRS.md) | Requirements (what to build) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, folder structure, data model, flows |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Vercel + Supabase deployment runbook, migrations, env vars, rollback |
 | [`docs/PHASES.md`](docs/PHASES.md) | Build order with checklists |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threats and controls |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | UI design system and tokens (read before UI phases) |
@@ -69,7 +70,7 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **3b (compl
 | `npm run test` | Unit, mocked-agent tests (no network) |
 | `npm run test:integration` | Tests against `todoagent_test` (refuses to run against `todoagent_dev`) |
 | `npm run test:live` | Real model calls (manual, costs money) |
-| `npm run eval` | Manual eval suite against `todoagent_test` (36 cases, `--limit N`, `--case <id>`; see `docs/EVALS.md`) |
+| `npm run eval` | Manual eval suite against `todoagent_test` (36 cases, `--limit N`, `--case <id>`; see `docs/EVALS.md`). Last run: **35/36 (97.2%)** (failing case: `<failing-case-id — fill in>`). |
 | `npm run agent:cli` | Run the agent in the terminal and print every step (requires `--user <users.id>`) |
 | `npm run db:generate` / `db:migrate` / `db:migrate:test` / `db:studio` | Database migrations (dev & test) and viewer |
 
@@ -102,6 +103,8 @@ Switch to **Agent** mode in the top header and test these prompts manually:
 ## Environment variables
 
 See `.env.example`. Real keys go only in `.env.local`, which is never committed.
+
+> **Data notice:** This is a demo app. Please do not store sensitive, confidential, or regulated personal data in tasks or chat messages (especially when running on the Gemini API free tier). See [`docs/DEPLOY.md`](docs/DEPLOY.md) for production deployment notes.
 
 ## Tech versions
 
