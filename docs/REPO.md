@@ -58,10 +58,23 @@ todo-agent/
 │   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
 │   │   └── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
 │   ├── agent/
+│   │   ├── context.ts                AgentContext { userId, conversationId?, now, timezone }
 │   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
 │   │   ├── prompts.ts                Basic Phase 2 system prompt (date/time/timezone, Hinglish, no-tools honesty)
+│   │   ├── result.ts                 ToolResult envelope helpers ok(), fail(), formatZodError(), mapToolError(), runTool()
 │   │   ├── run-agent.ts              AI SDK v7 streaming runner (history/output caps, timeout, sanitized errors)
-│   │   └── tools/.gitkeep            Placeholder (Phase 3)
+│   │   └── tools/
+│   │       ├── index.ts              TASK_TOOL_NAMES and buildTaskTools(ctx, service)
+│   │       ├── create-task.ts        createTask tool -> taskService.create
+│   │       ├── get-all-tasks.ts      getAllTasks tool (default 50, max 100, truncated/total)
+│   │       ├── get-task-by-id.ts     getTaskById tool -> taskService.getById
+│   │       ├── update-task.ts        updateTask tool (>=1 field, dueDate null clears)
+│   │       ├── delete-task.ts        deleteTask stub (confirmation_required, never deletes)
+│   │       ├── complete-task.ts      completeTask tool -> taskService.complete
+│   │       ├── get-pending-tasks.ts  getPendingTasks tool (default 50, max 100, truncated/total)
+│   │       ├── bulk-create-tasks.ts  bulkCreateTasks tool (max 50, atomic)
+│   │       ├── bulk-update-tasks.ts  bulkUpdateTasks tool (max 50, atomic)
+│   │       └── bulk-delete-tasks.ts  bulkDeleteTasks stub (unique ids, all-or-nothing NOT_FOUND, never deletes)
 │   ├── components/
 │   │   ├── auth/
 │   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
@@ -88,11 +101,12 @@ todo-agent/
 │   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
 │   └── validation/
 │       ├── chat.schema.ts            Untrusted chat request schema (discriminated user/assistant, strip non-text assistant parts)
-│       └── task.schema.ts            Shared Zod v4 schemas (create, update, list query, id, bulk max 50)
+│       └── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
 ├── tests/
 │   ├── agent/
 │   │   ├── chat.route.test.ts        Mocked-model streaming route tests (auth, 400/429/503, real UIMessage round-trip, leak checks)
-│   │   └── model-and-prompts.test.ts Model factory, system prompt rules, chatRequestSchema unit tests
+│   │   ├── model-and-prompts.test.ts Model factory, system prompt rules, chatRequestSchema unit tests
+│   │   └── tools.test.ts             21 deterministic tests for all 10 tools, schemas, imports, limits, delete stubs
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
@@ -100,7 +114,8 @@ todo-agent/
 │   │   ├── rate-limit.test.ts        DB rate limiter concurrency (advisory lock) and cleanup tests
 │   │   ├── setup.ts                  Loads .env.local, enforces assertNotDevDatabase(), sets DATABASE_URL
 │   │   ├── task.repository.test.ts   Repo tests: isolation, LIKE escaping, sorting, bulk rollback
-│   │   └── tasks.api.test.ts         Route tests: 401 unauthenticated, two-user isolation, CRUD, no userId in DTO
+│   │   ├── tasks.api.test.ts         Route tests: 401 unauthenticated, two-user isolation, CRUD, no userId in DTO
+│   │   └── tools.integration.test.ts Tool integration tests: bulkUpdate rollback, delete stubs leave DB untouched
 │   └── unit/
 │       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)

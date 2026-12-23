@@ -32,6 +32,9 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | D-4 follow-up (`AI_MODEL`) | Verified `gemini-2.5-flash` deprecated & auto-routed to `gemini-3.5-flash-lite`; documented `gemini-3.5-flash-lite` as recommended default | Free-tier-friendly model with native tool calling; live RPM/TPM/RPD quotas are per-project in AI Studio |
 | Untrusted chat schema | Discriminated union on `role`: strict text-only `user` messages (4000 chars); `assistant` messages strip non-text parts, allow empty `id`, truncate at 16000 chars, drop empty turns | Real AI SDK v7 `UIMessage` histories contain `step-start`, `reasoning`, and empty `id` when no `generateMessageId` is passed |
 | Config before quota | `POST /api/chat` checks `getLanguageModel()` before `RateLimiter.checkAndConsume()` | Prevents charging users' daily message cap when the server is misconfigured |
+| Phase 3 split | Split Phase 3 into `3a` (tools only) and `3b` (agent loop and CLI) | Keeps each session focused and tests every tool contract before wiring the loop |
+| Tool truncation without repo change | `getAllTasks` / `getPendingTasks` fetch `limit + 1` for `limit < 100` (default 50, max 100) | Computes exact `truncated` and `total` (when `!truncated`) with zero changes to `TaskRepository` / `TaskService`; conservative `truncated: true` at `limit === 100` |
+| Tool delete stubs | `deleteTask` / `bulkDeleteTasks` call `service.getById` only and return `confirmation_required` with explicit "NOT been deleted" summary | Guarantees neither tool can delete before Phase 6 `pending_actions`; `bulkDeleteTasks` deduplicates ids and reports all missing/foreign ids with no partial result |
 
 ## Learnings
 
@@ -48,6 +51,7 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **`jsdom@31.3.0` engine warning:** Warns about Node `v24.11.0` vs requested `^22.22.2 || ^24.15.0 || >=26.0.0`; non-blocking and all jsdom tests pass.
 - **AI SDK v7 API & error logging:** `streamText` uses `instructions` (not `system`), `result.stream` (not deprecated `fullStream`), async `convertToModelMessages`, and top-level `toUIMessageStream` + `createUIMessageStreamResponse`. Pass `onError: () => {}` to `streamText` to suppress its default `console.error` dump so raw provider errors never reach logs.
 - **Testing real `UIMessage` shapes:** Reconstructing assistant messages via `parseJsonEventStream` + `readUIMessageStream` catches real wire-format issues (`step-start`, `reasoning`, empty `id: ""`) that hand-built text-only fixtures miss.
+- **Phase 3b TODO — SDK pre-`execute` input validation:** In Phase 3b, explicitly test how the AI SDK v7 agent loop behaves when the SDK rejects invalid tool input against `inputSchema` before our tool `execute` runs (error shape returned to the model, recovery vs retry).
 
 ## Future ideas (not in v1)
 

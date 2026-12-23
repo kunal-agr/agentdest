@@ -14,7 +14,8 @@ Overview:
 | 1X | Optional extensions | Chosen extras only (`FR-EXT-001`, `FR-EXT-006` not in v1) |
 | 1.5 | Google OAuth & rate limits | Auth.js Google sign-in, DB sessions, `/api/chat` limits |
 | 2 | Model integration | Streaming chat with Gemini (default), no tools |
-| 3 | Agent and tools | Tools per SRS 4.4 (incl. bulk), agent loop, CLI trace |
+| 3a | Agent tools | Tools per SRS 4.4 (incl. bulk), envelope, validation, delete stubs |
+| 3b | Agent loop and CLI | `MAX_AGENT_STEPS` loop, CLI trace, mocked-model loop tests |
 | 4 | Chat panel and natural-language CRUD | Classic / Agent toggle and chat UI |
 | 5 | Conversation memory | Persistent, isolated conversations and follow-ups |
 | 6 | Multi-step, safety, hardening | Single & bulk confirmations, trace, evals, limits |
@@ -117,20 +118,31 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 
 ---
 
-## Phase 3: Agent and tools
+## Phase 3a: Tools
 
-**Goal:** the model selects and executes tools; you can watch every step.
-**Covers:** FR-AGENT-002 to 007, FR-TOOL-001 to 003, FR-TOOL-005, FR-TOOL-006, FR-TOOL-007 (stub), FR-SAFE-006 (argument validation).
+**Goal:** implement all SRS 4.4 tools as thin, validated wrappers over `TaskService` with no agent loop, CLI, or UI yet.
+**Covers:** FR-AGENT-002, FR-AGENT-007, FR-TOOL-001 to 003, FR-TOOL-005, FR-TOOL-006, FR-TOOL-007 (stub), FR-SAFE-006 (argument validation).
 
-- [ ] `agent/result.ts` (envelope helpers), `agent/context.ts`
-- [ ] Implement the tools listed in `SRS.md` section 4.4 (single source of truth) in `agent/tools/*`, built by `buildTaskTools(ctx)`; `userId` injected, never in schemas
-- [ ] Bulk service methods (`bulkCreate`, `bulkUpdate`, `bulkDelete`) running in one transaction (`NFR-REL-002`); max 50 items per call validated with Zod (`FR-TOOL-005`, `FR-TOOL-006`)
-- [ ] `deleteTask` and `bulkDeleteTasks` temporarily return `confirmation_required` without deleting (full flow in Phase 6)
-- [ ] Tool descriptions written for the model (when to use, argument meaning, date format)
-- [ ] Step limit via `MAX_AGENT_STEPS`
+- [x] `agent/result.ts` (envelope helpers `ok()` / `fail()`, `runTool()` / `mapToolError()`), `agent/context.ts`
+- [x] Shared tool validation schemas in `validation/task.schema.ts` (reusing existing schemas; `DEFAULT_TOOL_LIMIT = 50`, max 100)
+- [x] Implement the 10 tools listed in `SRS.md` section 4.4 (single source of truth) in `agent/tools/*`, built by `buildTaskTools(ctx)`; `userId` injected, never in schemas
+- [x] `getAllTasks` and `getPendingTasks` apply default limit (50), max (100), and return `truncated` (and `total` if cheap)
+- [x] `deleteTask` and `bulkDeleteTasks` temporarily return `confirmation_required` without deleting (full flow in Phase 6); `bulkDeleteTasks` checks unique ids and returns `NOT_FOUND` listing all missing ids with no partial result
+- [x] Tool descriptions written for the model (when to use, argument meaning, ISO 8601 date format, search-first workflow)
+- [x] Tests: each tool via `execute` (success, `NOT_FOUND`, invalid args, bulk > 50 rejected), `updateTask` requires >= 1 field and `dueDate: null` clears, `deleteTask`/`bulkDeleteTasks` leave data untouched, no `userId` in schemas, no `repositories`/`db` imports, tool list matches SRS 4.4
+
+**Done when:** all 10 tools are implemented and verified with deterministic tests (unit + integration where needed); `lint`, `typecheck`, `test`, `test:coverage`, and `test:integration` all pass.
+
+---
+
+## Phase 3b: Agent loop and CLI
+
+**Goal:** the model selects and executes tools in a bounded loop; you can watch every step in the terminal.
+**Covers:** FR-AGENT-003 to 006.
+
+- [ ] Step limit via `MAX_AGENT_STEPS` in `agent/run-agent.ts`
 - [ ] `scripts/agent-cli.ts`: run a prompt in the terminal and print every step (model text, tool name, arguments, result, final answer)
-- [ ] Tests: each tool via `execute` (including bulk > 50 rejected); mocked model scenarios for single tool, two sequential tools, parallel tools, tool error, step limit
-- [ ] Test that no tool schema contains `userId` and that no tool imports repositories
+- [ ] Mocked-model scenarios for single tool, two sequential tools, parallel tools, tool error, invalid tool input rejected by SDK before `execute`, and step limit
 
 **Done when:** from the CLI, "add task buy milk tomorrow 5pm" creates a task and prints the full tool trace; "complete the milk task" finds it by search then completes it; bulk create/update work transactionally; delete and bulk delete return `confirmation_required`; all deterministic tests pass.
 
