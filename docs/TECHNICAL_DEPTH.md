@@ -28,6 +28,10 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Rate-limit store | PostgreSQL `chat_usage_events` behind `RateLimitStore` interface | Durable across restarts/serverless; uses `pg_advisory_xact_lock(hashtext(userId))` in one transaction to avoid races |
 | No `tasks.user_id` FK | Dropped `.default("local-user")`, kept no FK to `users.id` | Avoids breaking existing `'local-user'` rows in `todoagent_dev` and repository tests using arbitrary user ids |
 | Omit `userId` in `TaskDto` | Removed `userId` from API task responses | UI doesn't need it; ownership is always enforced server-side |
+| AI SDK v7 & providers | Installed exact `ai@7.1.18`, `@ai-sdk/google@4.0.148`, `@ai-sdk/react@4.0.214`; skipped Anthropic/OpenAI until needed | Uninstalled providers return friendly `503 MODEL_UNAVAILABLE`; adding one means one package + one case in `src/agent/model.ts` |
+| D-4 follow-up (`AI_MODEL`) | Verified `gemini-2.5-flash` deprecated & auto-routed to `gemini-3.5-flash-lite`; documented `gemini-3.5-flash-lite` as recommended default | Free-tier-friendly model with native tool calling; live RPM/TPM/RPD quotas are per-project in AI Studio |
+| Untrusted chat schema | Discriminated union on `role`: strict text-only `user` messages (4000 chars); `assistant` messages strip non-text parts, allow empty `id`, truncate at 16000 chars, drop empty turns | Real AI SDK v7 `UIMessage` histories contain `step-start`, `reasoning`, and empty `id` when no `generateMessageId` is passed |
+| Config before quota | `POST /api/chat` checks `getLanguageModel()` before `RateLimiter.checkAndConsume()` | Prevents charging users' daily message cap when the server is misconfigured |
 
 ## Learnings
 
@@ -42,6 +46,8 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **Dark-mode danger button contrast:** Adding `--danger-ink` (`#ffffff` light / `#151b0c` dark) ensures `bg-danger` buttons stay readable against `#ff7777` in dark mode without hard-coding hex values in components.
 - **`coverage/**` in ESLint:** Running `eslint` after `test:coverage` scans generated HTML report JS files unless `coverage/**` is added to `globalIgnores` in `eslint.config.mjs`.
 - **`jsdom@31.3.0` engine warning:** Warns about Node `v24.11.0` vs requested `^22.22.2 || ^24.15.0 || >=26.0.0`; non-blocking and all jsdom tests pass.
+- **AI SDK v7 API & error logging:** `streamText` uses `instructions` (not `system`), `result.stream` (not deprecated `fullStream`), async `convertToModelMessages`, and top-level `toUIMessageStream` + `createUIMessageStreamResponse`. Pass `onError: () => {}` to `streamText` to suppress its default `console.error` dump so raw provider errors never reach logs.
+- **Testing real `UIMessage` shapes:** Reconstructing assistant messages via `parseJsonEventStream` + `readUIMessageStream` catches real wire-format issues (`step-start`, `reasoning`, empty `id: ""`) that hand-built text-only fixtures miss.
 
 ## Future ideas (not in v1)
 

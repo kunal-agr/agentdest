@@ -5,29 +5,28 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 1.5 (complete)
-- **Next step:** Begin Phase 2 (Model integration) — start a new session with `hello boss`, verify the current Gemini model that supports tool calling and free-tier limits, show the Phase 2 implementation plan (including wiring `RateLimiter` from `src/lib/rate-limit.ts` to `POST /api/chat`), and wait for approval before writing code.
+- **Current phase:** 2 (complete)
+- **Next step:** Begin Phase 3 (Agent and tools) — start a new session with `hello boss`, show the Phase 3 implementation plan (tool envelope `agent/result.ts`, `agent/context.ts`, tools from `SRS.md` §4.4 including bulk, `deleteTask`/`bulkDeleteTasks` returning `confirmation_required` stub, `MAX_AGENT_STEPS`, `scripts/agent-cli.ts`, mocked-model tests), and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 1.5 (Google OAuth & rate limits)** end to end:
-  - Installed exact pinned packages: `next-auth@5.0.0-beta.32` (documented exception to stable-only in `AGENTS.md` and ADR #10 in `docs/ARCHITECTURE.md`) and `@auth/drizzle-adapter@1.11.3`.
-  - Updated docs: kept `"Section 8 items | Later"` in `docs/SRS.md` §9.2 and documented the `FR-LIMIT-001` to `003` split (service + tests in Phase 1.5, wired to `POST /api/chat` in Phase 2, chat cap-reached UI in Phase 4) across `docs/SRS.md`, `docs/PHASES.md`, and `docs/PROGRESS.md`.
-  - Updated `src/db/schema.ts` with `users`, `accounts`, `sessions`, `verification_tokens`, and `chat_usage_events`. Dropped `.default("local-user")` from `tasks.user_id` with **no FK** to `users.id` yet (existing rows in `todoagent_dev` untouched; FK noted as future work in `docs/TECHNICAL_DEPTH.md`).
-  - Generated `drizzle/0001_unknown_wither.sql` and applied it to both `todoagent_dev` and `todoagent_test`.
-  - Added lazy Auth.js config (`src/lib/auth.ts`) with Drizzle adapter, Google provider only, database sessions, and `src/app/api/auth/[...nextauth]/route.ts`.
-  - Replaced stub in `src/lib/current-user.ts` with `getCurrentUser()` and `getCurrentUserId()` (throws `UnauthorizedError` → `401 UNAUTHORIZED` when unauthenticated).
-  - Removed `userId` from `TaskDto` in `src/services/task.service.ts`, `src/lib/tasks-api.ts`, and `docs/API.md`.
-  - Added reusable DB-backed rate limiter service in `src/lib/rate-limit.ts` (`RateLimitStore`, `DrizzleRateLimitStore` using `pg_advisory_xact_lock(hashtext(userId))` inside a single transaction + previous-day pruning + `cleanupOlderThan()`, and `RateLimiter` with `APP_TIMEZONE` day boundaries).
-  - Added minimal Google sign-in page (`src/app/login/page.tsx`, `src/components/auth/LoginCard.tsx` with official Google brand mark SVG and semantic `--google-*` tokens in `src/app/globals.css`), auth redirect in `src/app/page.tsx`, and header `AccountMenu` (`src/components/ui/AccountMenu.tsx`, initials fallback, keyboard nav, Sign out) inside `src/components/ui/AppHeader.tsx`.
-  - Added `tests/unit/auth-and-rate-limit.test.tsx` and `tests/integration/rate-limit.test.ts`; updated `tests/unit/task.service.test.ts`, `tests/unit/task-components.test.tsx`, and `tests/integration/tasks.api.test.ts` (mocked `auth()`, 401 checks, two real `users` rows isolation).
-  - Verified `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test` (32/32), `npm run test:coverage` (32/32; `task.service.ts` 100% lines / 91.66% branches), and `npm run test:integration` (15/15 against `todoagent_test`).
-  - No `git commit` was run (user will commit manually).
-- Previously completed **Phase 0 (Foundation)**, **Phase 1a (Classic CRUD backend)**, and **Phase 1b (Classic UI)**.
+- Completed **Phase 2 (Model integration — streaming, no tools, no persistence)** end to end:
+  - Installed exact stable AI SDK v7 packages: `ai@7.1.18`, `@ai-sdk/google@4.0.148`, `@ai-sdk/react@4.0.214`. Skipped `@ai-sdk/anthropic` and `@ai-sdk/openai` until needed (uninstalled providers return friendly `503 MODEL_UNAVAILABLE`).
+  - Verified Gemini models against official `ai.google.dev` docs: `gemini-2.5-flash` is deprecated and auto-routes to `gemini-3.5-flash-lite`; documented `gemini-3.5-flash-lite` as the recommended `AI_MODEL` in `README.md` (user sets `AI_MODEL` in `.env.local` after checking AI Studio live quota).
+  - Created `src/validation/chat.schema.ts` with a discriminated union on `role`: strictly rejects `system` role and non-text parts in `user` messages (4000-char limit); for `assistant` messages accepts optional/empty `id` and non-text parts (`step-start`, `reasoning`, etc.), strips all non-text parts server-side, truncates text at `16000` chars instead of rejecting long replies, and drops assistant turns that become empty.
+  - Created `src/agent/model.ts` (`resolveModelConfig`, `getLanguageModel`), `src/agent/prompts.ts` (current date/time/`APP_TIMEZONE`, Hinglish/English & AM/PM guidance, explicit Phase 2 no-tools honesty rule), and `src/agent/run-agent.ts` (AI SDK v7 `convertToModelMessages`, `instructions`, `result.stream`, `toUIMessageStream`, `createUIMessageStreamResponse`, `MAX_HISTORY_MESSAGES`, `MAX_OUTPUT_TOKENS`, 30s timeout, sanitized error logging with `streamText` `onError: () => {}` to suppress raw console dumps).
+  - Created `src/app/api/chat/route.ts` (auth-guarded `401`, validates input, checks provider config before charging quota, wires Phase 1.5 `getDefaultRateLimiter().checkAndConsume(userId)` returning `429 RATE_LIMITED`, streams SSE response).
+  - Created minimal temporary chat page `src/app/chat/page.tsx` and `src/components/chat/TempChatClient.tsx` using `useChat` and `docs/DESIGN.md` semantic tokens (to be replaced in Phase 4).
+  - Added `tests/agent/model-and-prompts.test.ts` (16 tests), `tests/agent/chat.route.test.ts` (10 tests, including a real `parseJsonEventStream` + `readUIMessageStream` two-turn round-trip test with `step-start` and `reasoning`), `tests/live/chat.smoke.test.ts`, and `vitest.live.config.ts`.
+  - Fixed second-turn `400 "Request validation failed."` bug caused by strict `text`-only validation on assistant messages (`step-start`, `reasoning`) and empty assistant `id: ""` emitted by `readUIMessageStream`.
+  - Updated `README.md`, `docs/ARCHITECTURE.md`, and ticked all Phase 2 checkboxes in `docs/PHASES.md`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test` (7 files, 58/58), `npm run test:coverage` (54/54 before the final 4 regression tests; `task.service.ts` 100% lines / 91.66% branches), and `npm run test:integration` (4 files, 15/15 against `todoagent_test`).
+  - `npm run test:live` was **not** run (manual only when requested by the user).
+  - No `git commit` was run.
+- Previously completed **Phase 0**, **Phase 1a**, **Phase 1b**, and **Phase 1.5**.
 
 ## Open items for upcoming phases
 
-- **Manual checks (optional before Phase 2):** Run `npm run dev` to test real Google OAuth sign-in/sign-out end-to-end and spot-check responsive layouts at 360/768/1024/1440 px in light and dark themes.
-- **Phase 2:** Verify the current Gemini model that supports tool calling and free-tier limits; set `AI_MODEL` in `.env.local`; wire `getDefaultRateLimiter().checkAndConsume(userId)` into `POST /api/chat`.
-- **Phase 4:** Build `FR-LIMIT-003` daily-cap-reached chat UI state (disabled input with explanation; Classic mode stays usable).
-- **Future:** Revisit `next-auth@5.0.0-beta.32` when stable Auth.js v5 ships; consider adding `tasks.user_id -> users.id` FK after legacy `'local-user'` rows are cleaned up.
+- **Manual check (optional before Phase 3):** Confirm `AI_MODEL` in `.env.local` against AI Studio live quota, test multi-turn `/chat` in browser, and run `npm run test:live` when ready.
+- **Phase 3:** Build `agent/result.ts`, `agent/context.ts`, tools per `SRS.md` §4.4 (incl. bulk), `confirmation_required` stub for `deleteTask`/`bulkDeleteTasks`, `MAX_AGENT_STEPS`, `scripts/agent-cli.ts`, and mocked-model tool-loop tests.
+- **Phase 4:** Replace `/chat` temporary page with the Classic/Agent toggle, real chat UI, tool cards, and `FR-LIMIT-003` daily-cap-reached chat UI state.

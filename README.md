@@ -9,7 +9,7 @@ The TODO domain is a vehicle for learning how an AI agent works internally.
 
 ## Status
 
-Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **0 (complete)**.
+Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **2 (complete)**.
 
 ## Documentation
 
@@ -95,8 +95,18 @@ Fill this in at the end of Phase 0 with the installed versions.
 | Vitest | 5.1.2 |
 | ESLint | 10.17.0 |
 | Prettier | 3.10.3 |
-| AI SDK (`ai`) | (Phase 2) |
+| AI SDK (`ai`) | 7.1.18 |
+| `@ai-sdk/google` | 4.0.148 |
+| `@ai-sdk/react` | 4.0.214 |
+| `next-auth` | 5.0.0-beta.32 (pinned exact; see ADR #10) |
+| `@auth/drizzle-adapter` | 1.11.3 |
 | PostgreSQL | 19 (local install) |
+
+### Model provider note (SRS D-4)
+
+- Default provider is `google` (`AI_PROVIDER=google`). Only `@ai-sdk/google` is installed right now.
+- Verified against the official Gemini API docs (`ai.google.dev`): `gemini-2.5-flash` is deprecated and auto-routes to **`gemini-3.5-flash-lite`**. Recommended `AI_MODEL` value for free-tier prototyping is `gemini-3.5-flash-lite` (supports native tool calling). Exact free-tier RPM/TPM/RPD quotas are project-specific at Google AI Studio (`aistudio.google.com/rate-limit`).
+- **Adding another provider (`anthropic` or `openai`):** install its `@ai-sdk/<provider>` package and add one case in `src/agent/model.ts`. Uninstalled providers return `503 MODEL_UNAVAILABLE`.
 
 ## Troubleshooting
 

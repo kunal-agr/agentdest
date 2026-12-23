@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:live": "node -e \"console.log('No live tests yet (added in Phase 2).')\"",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:migrate:test": "tsx scripts/migrate-test.ts",
@@ -21,7 +21,10 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "@ai-sdk/google": "4.0.148",
+    "@ai-sdk/react": "4.0.214",
     "@auth/drizzle-adapter": "1.11.3",
+    "ai": "7.1.18",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.95.0",
     "next": "^16.5.3",

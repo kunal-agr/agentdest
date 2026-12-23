@@ -104,14 +104,14 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 **Goal:** talk to an LLM from the server with streaming. No tools yet.
 **Covers:** FR-AGENT-001, 008, 011, 012.
 
-- [ ] Install AI SDK and `@ai-sdk/google` (plus optional Anthropic/OpenAI provider packages); check docs for the installed version
-- [ ] `agent/model.ts` provider factory driven by `AI_PROVIDER` (`google` default, `anthropic`, `openai`) and `AI_MODEL`
-- [ ] Verify the current Gemini model that supports tool calling and free-tier limits; set `AI_MODEL` in `.env.local` and document it in README (SRS D-4)
-- [ ] `agent/prompts.ts` with a basic system prompt including date, time, timezone, Hinglish/language rules, and ambiguous-time guidance
-- [ ] `POST /api/chat` streaming response (no persistence yet; client sends messages)
-- [ ] Minimal temporary chat page to test streaming
-- [ ] Friendly error handling for missing key, provider failure, timeout
-- [ ] Tests with a mocked model (no network); one `tests/live` smoke test
+- [x] Install AI SDK and `@ai-sdk/google` (plus `@ai-sdk/react`; optional Anthropic/OpenAI skipped until needed); checked docs for the installed version (`ai@7.1.18`)
+- [x] `agent/model.ts` provider factory driven by `AI_PROVIDER` (`google` default, `anthropic`/`openai` return friendly `503 MODEL_UNAVAILABLE` until installed) and `AI_MODEL`
+- [x] Verify the current Gemini model that supports tool calling and free-tier limits; document recommended `AI_MODEL` (`gemini-3.5-flash-lite`) in README (SRS D-4; developer sets `AI_MODEL` in `.env.local` after checking AI Studio live quota)
+- [x] `agent/prompts.ts` with a basic system prompt including date, time, timezone, Hinglish/language rules, ambiguous-time guidance, and explicit Phase 2 no-tools honesty rule
+- [x] `POST /api/chat` streaming response (no persistence yet; client sends untrusted messages validated by `chat.schema.ts`; Phase 1.5 rate limiter & daily cap wired)
+- [x] Minimal temporary chat page at `/chat` to test streaming
+- [x] Friendly error handling for missing key, provider failure, timeout
+- [x] Tests with a mocked model (no network); one `tests/live` smoke test
 
 **Done when:** the chat page streams a reply from the real model; tests with the mocked model pass; a missing or wrong key shows a friendly error and no secrets in logs.
 

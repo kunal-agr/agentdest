@@ -20,6 +20,7 @@ todo-agent/
 ├── tsconfig.json                     Strict TypeScript config with @/* -> ./src/*
 ├── vitest.config.ts                  Unit/component/agent tests + v8 coverage (80% lines threshold on src/services/**)
 ├── vitest.integration.config.ts      Integration tests config (runs setup.ts against DATABASE_URL_TEST)
+├── vitest.live.config.ts             Manual live model smoke tests config (tests/live/**)
 ├── drizzle/
 │   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
 │   └── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
@@ -29,12 +30,14 @@ todo-agent/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── auth/[...nextauth]/route.ts  Auth.js Google OAuth handlers (GET/POST, lazy init)
+│   │   │   ├── chat/route.ts         POST /api/chat (auth, validate, model config check, rate limit, SSE stream)
 │   │   │   ├── health/route.ts       GET /api/health (returns app + database connectivity status)
 │   │   │   └── tasks/
 │   │   │       ├── route.ts          GET /api/tasks (list/filter/sort), POST /api/tasks (create)
 │   │   │       └── [id]/
 │   │   │           ├── route.ts      GET/PATCH/DELETE /api/tasks/:id
 │   │   │           └── complete/route.ts  POST /api/tasks/:id/complete (idempotent)
+│   │   ├── chat/page.tsx             Temporary Phase 2 chat page (auth-guarded; replaced in Phase 4)
 │   │   ├── login/page.tsx            Google sign-in page (redirects signed-in users to /, maps auth errors)
 │   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink, --google-*)
 │   │   ├── layout.tsx                Root layout loading fonts + static THEME_BOOTSTRAP_SCRIPT
@@ -54,11 +57,16 @@ todo-agent/
 │   │   ├── rate-limit.ts             DB-backed RateLimiter & DrizzleRateLimitStore (advisory lock, cleanup)
 │   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
 │   │   └── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
-│   ├── agent/tools/.gitkeep          Placeholder (Phase 3)
+│   ├── agent/
+│   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
+│   │   ├── prompts.ts                Basic Phase 2 system prompt (date/time/timezone, Hinglish, no-tools honesty)
+│   │   ├── run-agent.ts              AI SDK v7 streaming runner (history/output caps, timeout, sanitized errors)
+│   │   └── tools/.gitkeep            Placeholder (Phase 3)
 │   ├── components/
 │   │   ├── auth/
 │   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
-│   │   ├── chat/.gitkeep             Placeholder (Phases 4, 6, 7)
+│   │   ├── chat/
+│   │   │   └── TempChatClient.tsx    Temporary Phase 2 useChat client (semantic tokens; replaced in Phase 4)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
 │   │   │   ├── QuickAddForm.tsx      Inline quick-add form preserving input on error
@@ -79,10 +87,14 @@ todo-agent/
 │   ├── services/
 │   │   └── task.service.ts           TaskService (CRUD, getPending, bulkCreate, bulkUpdate, bulkDelete; TaskDto omits userId)
 │   └── validation/
+│       ├── chat.schema.ts            Untrusted chat request schema (discriminated user/assistant, strip non-text assistant parts)
 │       └── task.schema.ts            Shared Zod v4 schemas (create, update, list query, id, bulk max 50)
 ├── tests/
-│   ├── agent/.gitkeep                Placeholder (Phase 3)
-│   ├── live/.gitkeep                 Placeholder (Phase 2)
+│   ├── agent/
+│   │   ├── chat.route.test.ts        Mocked-model streaming route tests (auth, 400/429/503, real UIMessage round-trip, leak checks)
+│   │   └── model-and-prompts.test.ts Model factory, system prompt rules, chatRequestSchema unit tests
+│   ├── live/
+│   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
 │   │   ├── health.test.ts            Integration test verifying /api/health + tasks query on todoagent_test
 │   │   ├── rate-limit.test.ts        DB rate limiter concurrency (advisory lock) and cleanup tests
