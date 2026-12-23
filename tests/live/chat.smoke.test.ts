@@ -18,6 +18,7 @@ describe("live model smoke test (manual only)", () => {
         { role: "user", parts: [{ type: "text", text: "Reply with the single word: pong" }] },
       ],
       model,
+      userId: "live-smoke-user",
       requestId: "live-smoke-1",
       timeZone: env.APP_TIMEZONE,
       maxOutputTokens: 64,

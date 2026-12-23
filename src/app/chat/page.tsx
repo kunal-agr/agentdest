@@ -6,7 +6,7 @@ import { getCurrentUser } from "@/lib/current-user";
 export const dynamic = "force-dynamic";
 
 /**
- * Temporary Phase 2 chat page for testing streaming responses without tools.
+ * Temporary preview chat page (text-only display; tools run server-side).
  * Will be replaced by the Classic / Agent mode toggle workspace in Phase 4.
  */
 export default async function ChatPage() {

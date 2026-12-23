@@ -140,9 +140,9 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 **Goal:** the model selects and executes tools in a bounded loop; you can watch every step in the terminal.
 **Covers:** FR-AGENT-003 to 006.
 
-- [ ] Step limit via `MAX_AGENT_STEPS` in `agent/run-agent.ts`
-- [ ] `scripts/agent-cli.ts`: run a prompt in the terminal and print every step (model text, tool name, arguments, result, final answer)
-- [ ] Mocked-model scenarios for single tool, two sequential tools, parallel tools, tool error, invalid tool input rejected by SDK before `execute`, and step limit
+- [x] Step limit via `MAX_AGENT_STEPS` in `agent/run-agent.ts`
+- [x] `scripts/agent-cli.ts`: run a prompt in the terminal and print every step (model text, tool name, arguments, result, final answer)
+- [x] Mocked-model scenarios for single tool, two sequential tools, parallel tools, tool error, invalid tool input rejected by SDK before `execute`, and step limit
 
 **Done when:** from the CLI, "add task buy milk tomorrow 5pm" creates a task and prints the full tool trace; "complete the milk task" finds it by search then completes it; bulk create/update work transactionally; delete and bulk delete return `confirmation_required`; all deterministic tests pass.
 

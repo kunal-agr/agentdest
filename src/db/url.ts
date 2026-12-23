@@ -14,6 +14,15 @@ export function assertNotDevDatabase(connectionString: string, context = "tests"
   }
 }
 
+export function assertDevDatabase(connectionString: string, context = "agent CLI"): void {
+  const dbName = getDatabaseName(connectionString);
+  if (dbName !== DEV_DB_NAME) {
+    throw new Error(
+      `Refusing to run ${context} against "${dbName || "unknown"}". Expected ${DEV_DB_NAME}.`,
+    );
+  }
+}
+
 export function resolveDatabaseUrl(): string {
   const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 

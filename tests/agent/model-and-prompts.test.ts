@@ -77,7 +77,7 @@ describe("model factory (FR-AGENT-008)", () => {
   });
 });
 
-describe("system prompt (FR-AGENT-006, Phase 2 honesty)", () => {
+describe("system prompt (FR-AGENT-006, FR-SAFE-003, FR-SAFE-004)", () => {
   it("includes current date, time, and APP_TIMEZONE", () => {
     const fixedNow = new Date("2026-12-23T06:30:00.000Z"); // 12:00 PM IST
     const prompt = buildSystemPrompt({ now: fixedNow, timeZone: "Asia/Kolkata" });
@@ -95,12 +95,16 @@ describe("system prompt (FR-AGENT-006, Phase 2 honesty)", () => {
     expect(prompt).toContain("5 baje");
   });
 
-  it("explicitly states no task tools exist and forbids claiming task mutations", () => {
+  it("includes tool usage, honesty, confirmation, and prompt-injection rules (no Phase 2 disclaimer)", () => {
     const prompt = buildSystemPrompt({ timeZone: "Asia/Kolkata" });
 
-    expect(prompt).toMatch(/do NOT have access to task tools/i);
-    expect(prompt).toMatch(/CANNOT read, create, update, complete, or delete/i);
-    expect(prompt).toMatch(/NEVER claim or imply that you created, updated, completed, listed, or deleted/i);
+    expect(prompt).not.toMatch(/do NOT have access to task tools/i);
+    expect(prompt).toContain("getAllTasks");
+    expect(prompt).toMatch(/clarifying question/i);
+    expect(prompt).toMatch(/ok: true/i);
+    expect(prompt).toMatch(/ok: false/i);
+    expect(prompt).toMatch(/NOT deleted until the user explicitly confirms/i);
+    expect(prompt).toMatch(/untrusted data/i);
   });
 });
 

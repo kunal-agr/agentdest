@@ -63,7 +63,7 @@ export function TempChatClient() {
         <div>
           <h1 className="font-display text-xl font-bold text-ink">Agent Chat (Preview)</h1>
           <p className="text-xs text-muted">
-            Temporary Phase 2 streaming test. Task tools are not connected yet.
+            Temporary preview chat (text replies only; tool cards arrive in Phase 4).
           </p>
         </div>
         <Link

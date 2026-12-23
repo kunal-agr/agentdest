@@ -9,7 +9,7 @@ The TODO domain is a vehicle for learning how an AI agent works internally.
 
 ## Status
 
-Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **2 (complete)**.
+Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **3b (complete)**.
 
 ## Documentation
 
@@ -69,8 +69,23 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **2 (comple
 | `npm run test` | Unit, mocked-agent tests (no network) |
 | `npm run test:integration` | Tests against `todoagent_test` (refuses to run against `todoagent_dev`) |
 | `npm run test:live` | Real model calls (manual, costs money) |
+| `npm run agent:cli` | Run the agent in the terminal and print every step (requires `--user <users.id>`) |
 | `npm run db:generate` / `db:migrate` / `db:migrate:test` / `db:studio` | Database migrations (dev & test) and viewer |
-| `npm run agent:cli` | Run the agent in the terminal and print each step (Phase 3) |
+
+## Running the Agent CLI
+
+`npm run agent:cli` runs one prompt against `todoagent_dev` (it refuses to run against any other database) and prints every step, tool call, argument, result, final answer, step count, and token usage.
+
+1. Sign in once in the browser (`npm run dev` → sign in with Google).
+2. Open Drizzle Studio:
+   ```bash
+   npm run db:studio
+   ```
+3. Copy your `id` from the `users` table.
+4. Run a prompt (remember `--` before CLI flags in npm):
+   ```bash
+   npm run agent:cli -- --user <your-user-id> "add task buy milk tomorrow 5pm"
+   ```
 
 ## Environment variables
 

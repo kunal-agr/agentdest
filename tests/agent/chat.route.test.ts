@@ -19,9 +19,22 @@ vi.mock("@/lib/rate-limit", () => ({
   }),
 }));
 
+const mockBuildTaskTools = vi.fn();
+
 vi.mock("@/agent/model", () => ({
   getLanguageModel: () => mockGetLanguageModel(),
 }));
+
+vi.mock("@/agent/tools", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/agent/tools")>();
+  return {
+    ...actual,
+    buildTaskTools: (ctx: Parameters<typeof actual.buildTaskTools>[0], service?: Parameters<typeof actual.buildTaskTools>[1]) => {
+      mockBuildTaskTools(ctx);
+      return actual.buildTaskTools(ctx, service);
+    },
+  };
+});
 
 import { POST } from "@/app/api/chat/route";
 
@@ -242,6 +255,28 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     expect(mockCheckAndConsume).not.toHaveBeenCalled();
   });
 
+  it("builds task tools with the server session userId and ignores any forged userId in request body (FR-AGENT-007)", async () => {
+    mockGetCurrentUserId.mockResolvedValue("session-user-abc");
+
+    const response = await POST(
+      makeChatRequest({
+        userId: "forged-attacker-id",
+        messages: [{ role: "user", parts: [{ type: "text", text: "List my tasks" }] }],
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    await response.text();
+
+    expect(mockBuildTaskTools).toHaveBeenCalledTimes(1);
+    expect(mockBuildTaskTools).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "session-user-abc",
+      }),
+    );
+    expect(mockBuildTaskTools.mock.calls[0][0].userId).not.toBe("forged-attacker-id");
+  });
+
   it("trims history to maxHistoryMessages and forwards maxOutputTokens (FR-AGENT-012)", async () => {
     const mockModel = makeTextMockModel(["ok"]);
     const messages = [
@@ -255,10 +290,12 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     const response = await runAgentStream({
       messages,
       model: mockModel,
+      userId: "user-123",
       requestId: "req-trim",
       timeZone: "Asia/Kolkata",
       maxHistoryMessages: 2,
       maxOutputTokens: 128,
+      maxSteps: 4,
     });
     await response.text();
 
@@ -286,10 +323,12 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     const response = await runAgentStream({
       messages: [{ role: "user", parts: [{ type: "text", text: "Hi" }] }],
       model: failingModel,
+      userId: "user-123",
       requestId: "req-fail",
       timeZone: "Asia/Kolkata",
       maxHistoryMessages: 10,
       maxOutputTokens: 128,
+      maxSteps: 4,
     });
 
     const body = await response.text();
@@ -319,10 +358,12 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     const response = await runAgentStream({
       messages: [{ role: "user", parts: [{ type: "text", text: "Hi" }] }],
       model: timeoutModel,
+      userId: "user-123",
       requestId: "req-timeout",
       timeZone: "Asia/Kolkata",
       maxHistoryMessages: 10,
       maxOutputTokens: 128,
+      maxSteps: 4,
     });
 
     const body = await response.text();

@@ -25,6 +25,7 @@ todo-agent/
 │   ├── 0000_skinny_hellcat.sql       Initial migration: tasks table, task_priority enum, 2 indexes
 │   └── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
 ├── scripts/
+│   ├── agent-cli.ts                  CLI runner against todoagent_dev (--user <users.id>, full step trace & tokens)
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST
 ├── src/
 │   ├── app/
@@ -45,7 +46,7 @@ todo-agent/
 │   ├── db/
 │   │   ├── client.ts                 Lazy Drizzle + pg Pool client, health check, pool close helper
 │   │   ├── schema.ts                 Drizzle schema (tasks, users, accounts, sessions, verification_tokens, chat_usage_events)
-│   │   └── url.ts                    resolveDatabaseUrl() and assertNotDevDatabase() guard
+│   │   └── url.ts                    resolveDatabaseUrl(), assertNotDevDatabase(), assertDevDatabase() guards
 │   ├── lib/
 │   │   ├── auth.ts                   Lazy Auth.js v5 config (DrizzleAdapter, Google provider, DB sessions)
 │   │   ├── current-user.ts           getCurrentUser() and getCurrentUserId() (throws 401 UNAUTHORIZED when signed out)
@@ -60,9 +61,9 @@ todo-agent/
 │   ├── agent/
 │   │   ├── context.ts                AgentContext { userId, conversationId?, now, timezone }
 │   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
-│   │   ├── prompts.ts                Basic Phase 2 system prompt (date/time/timezone, Hinglish, no-tools honesty)
+│   │   ├── prompts.ts                System prompt (date/time/timezone, tool/search/confirmation/injection/Hinglish rules)
 │   │   ├── result.ts                 ToolResult envelope helpers ok(), fail(), formatZodError(), mapToolError(), runTool()
-│   │   ├── run-agent.ts              AI SDK v7 streaming runner (history/output caps, timeout, sanitized errors)
+│   │   ├── run-agent.ts              Bounded agent loop (runAgentStream + runAgentText, isStepCount, step-limit notice, sanitized errors)
 │   │   └── tools/
 │   │       ├── index.ts              TASK_TOOL_NAMES and buildTaskTools(ctx, service)
 │   │       ├── create-task.ts        createTask tool -> taskService.create
@@ -104,8 +105,9 @@ todo-agent/
 │       └── task.schema.ts            Shared Zod v4 schemas (CRUD, query, bulk max 50, tool limits/wrappers)
 ├── tests/
 │   ├── agent/
-│   │   ├── chat.route.test.ts        Mocked-model streaming route tests (auth, 400/429/503, real UIMessage round-trip, leak checks)
+│   │   ├── chat.route.test.ts        Mocked-model streaming route tests (auth, 400/429/503, session userId tools, UIMessage round-trip, leak checks)
 │   │   ├── model-and-prompts.test.ts Model factory, system prompt rules, chatRequestSchema unit tests
+│   │   ├── run-agent.test.ts         12 mocked-model agent loop tests (single/seq/parallel, errors, step limit, SDK validation, injection, CLI guards)
 │   │   └── tools.test.ts             21 deterministic tests for all 10 tools, schemas, imports, limits, delete stubs
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
@@ -128,7 +130,7 @@ todo-agent/
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b & 1.5 complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a & 3b complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

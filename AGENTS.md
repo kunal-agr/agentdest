@@ -114,7 +114,8 @@ Dependency direction: `app/api` -> `services` -> `repositories` -> `db`.
   - `docs/PROGRESS.md` — phase and checklist status
   - `docs/REPO.md` — folder structure, what each file does
   - `docs/TECHNICAL_DEPTH.md` — technical decisions, learnings, future ideas
-- When the user says **"hello boss"**: read `AGENTS.md` and all four memory docs, then report where we are.
+- Memory docs (`CONTEXT.md`, `PROGRESS.md`, `REPO.md`, `TECHNICAL_DEPTH.md`) must NOT record git or commit status (committed, uncommitted, pushed, commit hashes). The user commits after "bye boss", so those lines are always stale.
+- When the user says **"hello boss"**: read `AGENTS.md` and all four memory docs, run `git status` and `git log --oneline -5`, and report where we are along with the real git state (instead of trusting the docs).
 - **Every reply** must start with this header:
   `Hello boss | Phase <n> | Next: <next step> | Docs read: yes/no`
   If it is missing or wrong, the context has drifted and the user will end the session.

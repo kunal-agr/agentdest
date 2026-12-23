@@ -25,6 +25,7 @@ export const POST = handleRoute(async (request, { requestId }) => {
     return await runAgentStream({
       messages: input.messages,
       model,
+      userId,
       requestId,
       abortSignal: request.signal,
     });

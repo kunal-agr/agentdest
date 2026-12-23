@@ -35,6 +35,8 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Phase 3 split | Split Phase 3 into `3a` (tools only) and `3b` (agent loop and CLI) | Keeps each session focused and tests every tool contract before wiring the loop |
 | Tool truncation without repo change | `getAllTasks` / `getPendingTasks` fetch `limit + 1` for `limit < 100` (default 50, max 100) | Computes exact `truncated` and `total` (when `!truncated`) with zero changes to `TaskRepository` / `TaskService`; conservative `truncated: true` at `limit === 100` |
 | Tool delete stubs | `deleteTask` / `bulkDeleteTasks` call `service.getById` only and return `confirmation_required` with explicit "NOT been deleted" summary | Guarantees neither tool can delete before Phase 6 `pending_actions`; `bulkDeleteTasks` deduplicates ids and reports all missing/foreign ids with no partial result |
+| `/api/chat` Option A (Phase 3b) | Enabled `buildTaskTools` in `POST /api/chat` immediately with server session `userId` (no UI changes) | Avoids prompt-vs-capability mismatch on preview `/chat` and keeps Phase 4 focused purely on UI |
+| CLI DB guard (`todoagent_dev`) | `scripts/agent-cli.ts` requires `--user <users.id>`, verifies row in `users`, and calls `assertDevDatabase()` | Prevents running manual agent prompts against `todoagent_test` or unknown DBs and never lets the model choose the user |
 
 ## Learnings
 
@@ -51,7 +53,9 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **`jsdom@31.3.0` engine warning:** Warns about Node `v24.11.0` vs requested `^22.22.2 || ^24.15.0 || >=26.0.0`; non-blocking and all jsdom tests pass.
 - **AI SDK v7 API & error logging:** `streamText` uses `instructions` (not `system`), `result.stream` (not deprecated `fullStream`), async `convertToModelMessages`, and top-level `toUIMessageStream` + `createUIMessageStreamResponse`. Pass `onError: () => {}` to `streamText` to suppress its default `console.error` dump so raw provider errors never reach logs.
 - **Testing real `UIMessage` shapes:** Reconstructing assistant messages via `parseJsonEventStream` + `readUIMessageStream` catches real wire-format issues (`step-start`, `reasoning`, empty `id: ""`) that hand-built text-only fixtures miss.
-- **Phase 3b TODO — SDK pre-`execute` input validation:** In Phase 3b, explicitly test how the AI SDK v7 agent loop behaves when the SDK rejects invalid tool input against `inputSchema` before our tool `execute` runs (error shape returned to the model, recovery vs retry).
+- **AI SDK v7 `isStepCount` & `stepCountIs`:** Both exports in `ai@7.1.18` are identical (`stepCountIs` is an alias for `isStepCount`). We use `isStepCount(maxSteps)` for `stopWhen`.
+- **AI SDK v7 pre-`execute` invalid tool input (Phase 3b finding):** When the model emits tool call arguments that fail the tool's Zod `inputSchema`, the SDK rejects the call *before* our tool `execute()` runs (so `TaskService` is never invoked). In `step.content`, it produces a `tool-error` part (mapped in `extractStepTrace()` to `{ ok: false, error: { code: "TOOL_ERROR", message } }`), and feeds an `error-text` tool result back to the model containing the validation error message. The agent loop does **not** crash and cleanly recovers on the next step.
+- **Parallel integration test flake:** `tests/integration/tools.integration.test.ts` passes consistently in isolation (`157ms`), but can fail under parallel Vitest workers when another integration test file clears `tasks` in `todoagent_test` concurrently. Worth scoping test cleanup by `userId` or setting `fileParallelism: false` in `vitest.integration.config.ts` in a future cleanup.
 
 ## Future ideas (not in v1)
 

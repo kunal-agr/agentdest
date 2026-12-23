@@ -16,7 +16,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:migrate:test": "tsx scripts/migrate-test.ts",
     "db:studio": "drizzle-kit studio",
-    "agent:cli": "node -e \"console.log('Agent CLI will be added in Phase 3.')\"",
+    "agent:cli": "tsx scripts/agent-cli.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
