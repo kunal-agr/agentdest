@@ -18,7 +18,7 @@ Runtime configuration enforced in code:
 
 - `/api/chat` runs on `runtime = "nodejs"` (required for `pg`, `node:crypto`, and Auth.js Drizzle adapter) with `maxDuration = 60` seconds.
 - `DEFAULT_CHAT_TIMEOUT_MS` stays at `30_000` ms so the app aborts cleanly and persists a partial assistant message before Vercel's hard 60s timeout.
-- `src/db/client.ts` caps `pg.Pool` at `max: 5` in production (`idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: 5_000`).
+- `src/db/client.ts` caps `pg.Pool` at `max: 5` in production (`idleTimeoutMillis: 30_000`, `connectionTimeoutMillis: 5_000`), and `buildPgPoolConfig()` verifies TLS against the bundled public Supabase Root 2021 CA (`src/db/supabase-ca.ts`) with `rejectUnauthorized: true` for remote hosts (stripping `sslmode`/`ssl*` query params so `pg` does not override `config.ssl`). Local hosts (`localhost`, `127.0.0.1`, `::1`) stay non-SSL.
 - `src/lib/rate-limit.ts` uses `pg_advisory_xact_lock` (transaction-scoped, released on commit/rollback), which is compatible with Supabase's transaction pooler.
 
 ---
@@ -27,29 +27,43 @@ Runtime configuration enforced in code:
 
 In **Supabase Dashboard → Connect**, you will use **two different pooler URLs**:
 
-1. **Runtime (`DATABASE_URL` in Vercel):** use the **Transaction pooler** (port **`6543`**, append `?sslmode=require`).
-2. **Manual migrations (from your machine):** use the **Session pooler** (port **`5432`**, append `?sslmode=require`). Do **not** use the **Direct connection** URL — Supabase's direct connection is IPv6-only on the free tier and fails on most IPv4 home/office networks.
+1. **Runtime (`DATABASE_URL` in Vercel):** use the **Transaction pooler** (port **`6543`**). `buildPgPoolConfig()` strips `sslmode`/`ssl*` and verifies the certificate chain using the bundled public Supabase Root 2021 CA (`src/db/supabase-ca.ts`).
+2. **Manual migrations (from your machine):** use the **Session pooler** (port **`5432`**). Do **not** use the **Direct connection** URL — Supabase's direct connection is IPv6-only on the free tier and fails on most IPv4 home/office networks.
+
+### Verify runtime SSL before redeploying
+
+Test your pooled `DATABASE_URL` from your own PowerShell terminal using `scripts/check-db-ssl.ts` (reads `DATABASE_URL` from `process.env` only, never loads `.env.local`, prints only `OK` or `FAIL: <code>`):
+
+```powershell
+$env:DATABASE_URL = "<Supabase Transaction pooler URL, port 6543>"
+npx tsx scripts/check-db-ssl.ts
+Remove-Item Env:DATABASE_URL
+```
 
 ---
 
 ## 3. Manual Production Database Migrations
 
-Do **not** run migrations during `next build` or automatically on every Vercel build. Run them manually from your own machine against the **Session pooler (port `5432`)**:
+Do **not** run migrations during `next build` or automatically on every Vercel build. Run them manually from your own machine against the **Session pooler (port `5432`)** with verified TLS using the downloaded public Supabase CA certificate file (`prod-ca-2021.crt`, kept outside the repo):
 
-1. In your own PowerShell terminal (never in chat), set `DATABASE_URL` for the current shell session only. `drizzle.config.ts` loads `.env.local` via `dotenv`, which does **not** overwrite an already-set environment variable:
+> [!NOTE]
+> **Untested against the live production URL.** Per `pg-connection-string@2.14.1` (`node_modules/pg-connection-string/index.js`), passing `sslmode=verify-full&sslrootcert=<path>` makes `pg` read the CA file via `fs.readFileSync()` and verify the full certificate chain. Confirm it works on your machine before relying on it in CI or automation.
+
+1. Download the public Supabase Root 2021 CA certificate (`.crt`) from **Supabase Dashboard → Connect / Database Settings** to a local path outside this repo (e.g., `C:\certs\prod-ca-2021.crt`).
+2. In your own PowerShell terminal (never in chat), set `DATABASE_URL` for the current shell session only. `drizzle.config.ts` loads `.env.local` via `dotenv`, which does **not** overwrite an already-set environment variable:
    ```powershell
-   $env:DATABASE_URL = "<Supabase Session pooler URL, port 5432, ?sslmode=require>"
+   $env:DATABASE_URL = "<Supabase Session pooler URL, port 5432>?sslmode=verify-full&sslrootcert=C:/certs/prod-ca-2021.crt"
    ```
-2. Double-check the hostname is your Supabase project host (not `localhost`, not `todoagent_dev`).
-3. Apply migrations:
+3. Double-check the hostname is your Supabase project host (not `localhost`, not `todoagent_dev`).
+4. Apply migrations:
    ```powershell
    npm run db:migrate
    ```
-4. Immediately clear the variable from your shell session:
+5. Immediately clear the variable from your shell session:
    ```powershell
    Remove-Item Env:DATABASE_URL
    ```
-5. In Supabase Table Editor, confirm these tables exist: `tasks`, `users`, `accounts`, `sessions`, `verification_tokens`, `chat_usage_events`, `conversations`, `messages`, `pending_actions`, `tool_call_logs`.
+6. In Supabase Table Editor, confirm these tables exist: `tasks`, `users`, `accounts`, `sessions`, `verification_tokens`, `chat_usage_events`, `conversations`, `messages`, `pending_actions`, `tool_call_logs`.
 
 ---
 
