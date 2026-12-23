@@ -190,3 +190,39 @@ export function formatDueDate(iso: string, timeZone: string, now: Date = new Dat
 
   return `${dateLabel}, ${timeLabel}`;
 }
+
+/**
+ * Formats a UTC ISO timestamp as a compact relative label in `timeZone`
+ * for conversation lists (e.g. `Just now`, `5m ago`, `2h ago`, `Yesterday`, `Mar 4`).
+ */
+export function formatRelativeDate(iso: string, timeZone: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const diffMs = now.getTime() - date.getTime();
+  if (diffMs < 60_000) return "Just now";
+  const diffMinutes = Math.floor(diffMs / 60_000);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+
+  const target = getZonedDateParts(date, timeZone);
+  const today = getZonedDateParts(now, timeZone);
+
+  const targetKey = `${target.year}-${pad2(target.month)}-${pad2(target.day)}`;
+  const todayKey = `${today.year}-${pad2(today.month)}-${pad2(today.day)}`;
+
+  if (targetKey === todayKey) {
+    const diffHours = Math.floor(diffMs / 3_600_000);
+    return `${Math.max(1, diffHours)}h ago`;
+  }
+
+  const yesterdayDate = new Date(Date.UTC(today.year, today.month - 1, today.day - 1));
+  const yesterdayKey = `${yesterdayDate.getUTCFullYear()}-${pad2(yesterdayDate.getUTCMonth() + 1)}-${pad2(yesterdayDate.getUTCDate())}`;
+  if (targetKey === yesterdayKey) return "Yesterday";
+
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    ...(target.year !== today.year ? { year: "numeric" } : {}),
+  }).format(date);
+}

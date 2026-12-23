@@ -5,12 +5,27 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 5a (complete)
-- **Next step:** Begin Phase 5b (Conversation sidebar UI) — start a new session with `hello boss`, show the Phase 5b implementation plan (sidebar for new/switch/rename/delete with confirmation, loading selected conversation history on switch & reload, and component tests), and wait for approval before writing code.
+- **Current phase:** 5b (complete)
+- **Next step:** Begin Phase 6 (Multi-step workflows, safety and hardening) — start a new session with `hello boss`, show the Phase 6 implementation plan (`pending_actions`, `tool_call_logs`, `DELETE_TASK` / `BULK_DELETE_TASKS` confirmation flow + `ConfirmationCard`, clarifying questions, `TracePanel`, injection/honesty tests, and `docs/EVALS.md` / `tests/evals`), and wait for approval before writing code.
 
 ## What happened
 
-- Completed **Phase 5a (Conversation backend and persistence)** end to end (no sidebar UI yet):
+- Completed **Phase 5b (Conversation sidebar UI)** end to end (no backend changes, no new dependencies):
+  - Added `formatRelativeDate(iso, timeZone, now)` in `src/lib/dates.ts` using `getZonedDateParts` and `APP_TIMEZONE` (`Just now`, `5m ago`, `3h ago`, `Yesterday`, `Mar 4`, `Dec 25, 2025`).
+  - Created `src/lib/conversations-api.ts` (client fetch helpers `fetchConversations`, `fetchConversation`, `renameConversation`, `deleteConversation`, `CONVERSATIONS_LIST_KEY`, reusing `ApiError` and `getFriendlyErrorMessage`).
+  - Created `src/components/chat/DeleteConversationDialog.tsx` reusing `src/components/ui/Dialog.tsx` (`Cancel` first with initial focus on Cancel, `Delete conversation` danger button, loading and error states).
+  - Created `src/components/chat/ConversationSidebar.tsx` (`DESIGN.md` §4.9 & §5): desktop `260px` sidebar, mobile slide-over drawer (`min(88vw, 320px)`) with `overlay` backdrop, close button, Escape close, focus restoration to trigger, `Conversations` title, `New chat` button, `44px` rows with ellipsis title and `APP_TIMEZONE` relative date, selected state with lime leading marker, overflow menu (`Rename` / `Delete`) with ArrowDown/ArrowUp/Home/End navigation + Escape focus return, inline rename validated with `conversationTitleSchema` (1–200 chars), loading skeletons, empty (`No conversations yet`), and error + Retry. No search box in v1.
+  - Updated `src/components/chat/ChatPanel.tsx`:
+    - Opens an empty new chat on page load (no server call until first message); first `x-conversation-id` updates `selectedConversationId` and revalidates `/api/conversations` without remounting the active stream.
+    - Keyed inner `ConversationChat` by `chatSlot.key` (instead of `setMessages`) so switching/creating/deleting unmounts the old `useChat`, disposes its transport, aborts in-flight fetches, and discards late chunks so they never leak into the new conversation.
+    - Kept `dailyCap` state in the outer `ChatPanel` so **New chat** and switching conversations never clear the per-user daily cap.
+    - Seeded completed mutating tool call IDs from `initialMessages` so loading persisted tool parts renders `ToolCallCard` without triggering redundant `/api/tasks` revalidations.
+    - Added loading skeletons and error + Retry for loading a conversation; kept chat state alive across Classic ↔ Agent switches.
+  - **StrictMode bug fix (reported in Phase 5b):** Fixed React StrictMode double-mount permanently disposing `managedTransport` (which caused `transport.fetch` to throw `AbortError` silently before `POST /api/chat` was ever sent). Added `managedTransport.activate()` at effect start, kept `dispose()` + `stop()` in cleanup, threw a normal `Error` (not `AbortError`) if disposed on send, and added visible `sendError` state with a **Retry** alert for client-side send failures. Audited all other `src/components/` effect cleanups (`ChatPanel` load cancel, `ConversationSidebar`, `AccountMenu`, `Dialog`, `ThemeToggle`, `WorkspaceShell`) — all safe.
+  - Created shared `<React.StrictMode>` render helper `tests/unit/render.tsx` and migrated all 4 component test files to it (zero existing tests broke).
+  - Added `tests/unit/conversation-sidebar.test.tsx` (10 tests: `formatRelativeDate` in `APP_TIMEZONE`, list/load error + Retry, empty state, real AI SDK v7 persisted tool-part round trip into `ToolCallCard`, conversation isolation & follow-up `conversationId`, New chat no-POST + `x-conversation-id` revalidation, late stream chunk isolation, daily-cap persistence across New chat, overflow menu keyboard navigation + Escape focus return, inline rename validation, delete confirmation, mobile drawer Escape/backdrop focus return, StrictMode `POST /api/chat` regression, and client-side transport failure Retry regression). Updated `tests/unit/chat-components.test.tsx` to mock `/api/conversations` returning `[]`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck`, `npm run test:coverage` (12 files, 124/124; `conversation.service.ts` 82.1% lines, `task.service.ts` 100% lines / 91.66% branches, all files 87.5% lines), and `npm run test:integration` (7 files, 25/25 serially on `todoagent_test`).
+- Previously completed **Phase 5a (Conversation backend and persistence)** end to end:
   - Split Phase 5 in `docs/PHASES.md` and `docs/PROGRESS.md` into **Phase 5a: Conversation backend** (complete) and **Phase 5b: Conversation sidebar UI** (next).
   - **Step 0 — Integration test stability:** Set `fileParallelism: false` in `vitest.integration.config.ts` so integration files run serially against `todoagent_test`, eliminating the parallel race caused by `task.repository.test.ts`'s unscoped `delete(tasks)`.
   - Added `message_role` enum (`user`, `assistant`), `conversations` (index `(user_id, updated_at desc)`), and `messages` (`parts` JSONB, `ON DELETE CASCADE`, index `(conversation_id, created_at)`) in `src/db/schema.ts`. Generated and applied additive migration `drizzle/0002_cute_terrax.sql` to both `todoagent_dev` and `todoagent_test`.
@@ -74,5 +89,4 @@ Update this file at the end of every session (`bye boss`).
 ## Open items for upcoming phases
 
 - **Manual check (optional before Phase 5):** Run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev` to inspect live step traces and token usage, and test the manual English/Hinglish prompts listed in `README.md` in Agent mode.
-- **Phase 5b:** Add conversation sidebar UI (new, switch, rename, delete with confirmation), load selected conversation history on switch and reload, and add component tests.
-- **Phase 6:** Replace temporary delete prompt wording in `src/agent/prompts.ts` and neutral `"Waiting for confirmation"` note in `ToolCallCard.tsx` with `pending_actions` + `ConfirmationCard` (Confirm/Cancel buttons).
+- **Phase 6:** Replace temporary delete prompt wording in `src/agent/prompts.ts` and neutral `"Waiting for confirmation"` note in `ToolCallCard.tsx` with `pending_actions` + `ConfirmationCard` (Confirm/Cancel buttons), plus `tool_call_logs`, `TracePanel`, clarifying-question evals, injection/honesty tests, and `docs/EVALS.md`.

@@ -46,6 +46,8 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 | Early-stream-end persistence | On Stop/abort or mid-stream provider error, `AssistantPartsCollector` persists partial text + completed tool parts plus a short note via once-only `onFinish` | Guarantees history never ends with two consecutive `user` turns that confuse the model |
 | Safe history window | `sanitizeMessagePartsForModel` keeps text + completed tool parts (`output-available`/`output-error`) only; `trimMessagesSafely` drops leading assistant turns | Prevents splitting a tool call from its result or starting the model window mid-exchange |
 | Strict single-message `/api/chat` contract | `chatRequestSchema` uses `z.strictObject({ conversationId?, message })` | Client history and assistant messages are never accepted or trusted; server loads history from PostgreSQL |
+| Empty new chat on page load | `ChatPanel` starts with an empty new chat while sidebar loads `/api/conversations` | Avoids extra `GET /api/conversations/[id]` waterfall on load and prevents accidentally appending unrelated commands to old threads |
+| Keyed `ConversationChat` instance | Inner chat component keyed by `chatSlot.key` instead of `setMessages` | Cleanly unmounts/disposes old `useChat` and transport on switch so late stream chunks/headers can never leak into a newly selected conversation; `dailyCap` lives in outer `ChatPanel` so New chat never clears it |
 
 ## Learnings
 
@@ -67,6 +69,7 @@ Technical decisions, learnings, and future ideas. Update at the end of every ses
 - **Parallel integration test flake (resolved in Phase 5a):** Fixed by setting `fileParallelism: false` in `vitest.integration.config.ts` so integration files run serially on `todoagent_test`.
 - **React Compiler `react-hooks/refs` / `preserve-manual-memoization`:** Closing over a `useRef` inside `useMemo` in `ChatPanel` failed ESLint; moving transport construction to an outside factory `createChatTransport()` initialized once via `useState(createChatTransport)` kept it clean.
 - **6-message conversation token baseline:** Measured 3 turns with `createTask`, `updateTask`, and a 1-task `getAllTasks` output via `convertToModelMessages`: ~`1,081` input tokens (`564` system + `517` history at 4 chars/token, excluding tool-schema overhead).
+- **StrictMode double-mount disposed the transport; dispose only on real unmount:** `ConversationChat` created `managedTransport` in `useState` and called `managedTransport.dispose()` in `useEffect` cleanup. React StrictMode simulated an unmount/remount, leaving `disposed = true` permanently so `transport.fetch` threw `AbortError` before calling `fetch()` (and `useChat` swallowed `AbortError` silently). Fixed by calling `managedTransport.activate()` at effect start, throwing a normal `Error` (not `AbortError`) when disposed on send, surfacing client-side send failures with a Retry alert, and wrapping all component tests in `<React.StrictMode>` via `tests/unit/render.tsx`.
 
 ## Future ideas (not in v1)
 

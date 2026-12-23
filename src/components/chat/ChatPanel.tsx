@@ -1,13 +1,40 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolName, isTextUIPart, isToolUIPart } from "ai";
-import { AlertCircle, LoaderCircle, MessageSquare, RotateCcw, Send, Square } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  DefaultChatTransport,
+  getToolName,
+  isTextUIPart,
+  isToolUIPart,
+  type UIMessage,
+} from "ai";
+import {
+  AlertCircle,
+  LoaderCircle,
+  MessageSquare,
+  PanelLeft,
+  RotateCcw,
+  Send,
+  Square,
+} from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import useSWR from "swr";
+import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
+import { DeleteConversationDialog } from "@/components/chat/DeleteConversationDialog";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
 import { Button } from "@/components/ui/Button";
+import {
+  CONVERSATIONS_LIST_KEY,
+  type ConversationDto,
+  deleteConversation,
+  fetchConversation,
+  fetchConversations,
+  getFriendlyErrorMessage,
+  type MessageDto,
+  renameConversation,
+} from "@/lib/conversations-api";
 
 export const DAILY_LIMIT_MESSAGE =
   "You've reached your daily AI limit. You can keep managing tasks in Classic mode, or try again after your limit resets.";
@@ -30,6 +57,11 @@ interface ParsedApiError {
   code?: string;
   message: string;
   reason?: string;
+  resetAt?: string;
+}
+
+interface DailyCapState {
+  message: string;
   resetAt?: string;
 }
 
@@ -89,24 +121,82 @@ function isOkEnvelope(output: unknown): boolean {
   );
 }
 
-export interface ChatPanelProps {
-  timeZone: string;
-  isVisible: boolean;
-  onTasksMutated: () => void;
+function toUIMessages(messages: MessageDto[]): UIMessage[] {
+  return messages.map((msg) => ({
+    id: msg.id,
+    role: msg.role,
+    parts: (Array.isArray(msg.parts) ? msg.parts : []) as UIMessage["parts"],
+  }));
 }
 
-function createChatTransport() {
-  let activeConversationId: string | undefined;
+function collectCompletedMutatingToolCallIds(messages: UIMessage[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.parts) {
+      if (!isToolUIPart(part) || part.state !== "output-available") continue;
+      if (!MUTATING_TOOL_NAMES.has(getToolName(part))) continue;
+      if (isOkEnvelope(part.output)) {
+        ids.add(part.toolCallId);
+      }
+    }
+  }
+  return ids;
+}
 
-  return new DefaultChatTransport({
+interface ManagedTransport {
+  transport: DefaultChatTransport<UIMessage>;
+  activate: () => void;
+  dispose: () => void;
+}
+
+function createChatTransport(options: {
+  initialConversationId?: string;
+  onConversationCreated: (id: string) => void;
+}): ManagedTransport {
+  let activeConversationId = options.initialConversationId;
+  let disposed = false;
+  const activeControllers = new Set<AbortController>();
+
+  const transport = new DefaultChatTransport<UIMessage>({
     api: "/api/chat",
     fetch: async (input, init) => {
-      const response = await fetch(input, init);
-      const returnedConversationId = response.headers.get("x-conversation-id");
-      if (returnedConversationId) {
-        activeConversationId = returnedConversationId;
+      if (disposed) {
+        throw new Error("Unable to send message right now. Please try again.");
       }
-      return response;
+
+      const controller = new AbortController();
+      activeControllers.add(controller);
+
+      const upstreamSignal = init?.signal;
+      const forwardAbort = () => controller.abort(upstreamSignal?.reason);
+      if (upstreamSignal) {
+        if (upstreamSignal.aborted) {
+          controller.abort(upstreamSignal.reason);
+        } else {
+          upstreamSignal.addEventListener("abort", forwardAbort, { once: true });
+        }
+      }
+
+      try {
+        const response = await fetch(input, { ...init, signal: controller.signal });
+        if (disposed) {
+          // Discard body and headers so a late response can never affect a new conversation.
+          void response.body?.cancel();
+          throw new DOMException("Conversation switched", "AbortError");
+        }
+        const returnedConversationId = response.headers.get("x-conversation-id");
+        if (returnedConversationId && !activeConversationId) {
+          activeConversationId = returnedConversationId;
+          options.onConversationCreated(returnedConversationId);
+        }
+        return response;
+      } finally {
+        activeControllers.delete(controller);
+        if (upstreamSignal) {
+          upstreamSignal.removeEventListener("abort", forwardAbort);
+        }
+      }
     },
     prepareSendMessagesRequest: ({ messages }) => {
       const lastUserMessage = [...messages].reverse().find((msg) => msg.role === "user");
@@ -126,19 +216,59 @@ function createChatTransport() {
       };
     },
   });
+
+  return {
+    transport,
+    activate: () => {
+      disposed = false;
+    },
+    dispose: () => {
+      disposed = true;
+      for (const controller of activeControllers) {
+        controller.abort();
+      }
+      activeControllers.clear();
+    },
+  };
 }
 
-export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProps) {
-  const [transport] = useState(createChatTransport);
+interface ConversationChatProps {
+  conversationId?: string;
+  initialMessages: UIMessage[];
+  timeZone: string;
+  isVisible: boolean;
+  dailyCap: DailyCapState | null;
+  onDailyCapReached: (state: DailyCapState) => void;
+  onConversationCreated: (id: string) => void;
+  onTasksMutated: () => void;
+}
+
+function ConversationChat({
+  conversationId,
+  initialMessages,
+  timeZone,
+  isVisible,
+  dailyCap,
+  onDailyCapReached,
+  onConversationCreated,
+  onTasksMutated,
+}: ConversationChatProps) {
+  const [managedTransport] = useState(() =>
+    createChatTransport({
+      initialConversationId: conversationId,
+      onConversationCreated,
+    }),
+  );
   const [input, setInput] = useState("");
-  const [dailyCap, setDailyCap] = useState<{ message: string; resetAt?: string } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const { messages, sendMessage, stop, regenerate, status, error, clearError } = useChat({
-    transport,
+    transport: managedTransport.transport,
+    messages: initialMessages,
     onError: (err) => {
       const parsed = parseChatError(err);
       if (parsed.code === "RATE_LIMITED" && parsed.reason === "DAILY_CAP") {
-        setDailyCap({
+        onDailyCapReached({
           message: DAILY_LIMIT_MESSAGE,
           resetAt: parsed.resetAt,
         });
@@ -146,7 +276,18 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     },
   });
 
-  const mutatedToolCallIdsRef = useRef<Set<string>>(new Set());
+  // Activate on mount/StrictMode remount; dispose transport and abort in-flight stream on unmount.
+  useEffect(() => {
+    managedTransport.activate();
+    return () => {
+      managedTransport.dispose();
+      void stop();
+    };
+  }, [managedTransport, stop]);
+
+  const mutatedToolCallIdsRef = useRef<Set<string>>(
+    collectCompletedMutatingToolCallIds(initialMessages),
+  );
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   // Tracks whether the user *was* at the bottom before new streamed content arrived.
@@ -154,6 +295,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
 
   const isBusy = status === "submitted" || status === "streaming";
   const parsedError = error ? parseChatError(error) : null;
+  const visibleError = parsedError ?? (sendError ? { message: sendError } : null);
   const isDailyCapError =
     parsedError?.code === "RATE_LIMITED" && parsedError.reason === "DAILY_CAP";
   const effectiveDailyCap =
@@ -173,7 +315,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
           ? "An error occurred while generating a response."
           : "";
 
-  // Revalidate task list after any successful mutating tool call completes.
+  // Revalidate task list after any new successful mutating tool call completes.
   useEffect(() => {
     let mutated = false;
     for (const message of messages) {
@@ -235,14 +377,20 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     const trimmed = input.trim();
     if (!trimmed || isBusy || effectiveDailyCap) return;
     clearError();
+    setSendError(null);
     wasAtBottomRef.current = true;
     scrollToBottom();
     setInput("");
     try {
       await sendMessage({ text: trimmed });
-    } catch {
-      // Preserve unsent text on recoverable failures.
+    } catch (err) {
+      // Preserve unsent text and surface a friendly client-side error with Retry.
       setInput(trimmed);
+      const message =
+        err instanceof Error && err.message.trim().length > 0
+          ? parseChatError(err).message
+          : "Something went wrong while sending your message. Please try again.";
+      setSendError(message);
     }
   }
 
@@ -258,9 +406,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     : null;
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
-      <h1 className="sr-only">Agent Chat</h1>
-
+    <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
       <div className="sr-only" aria-live="polite">
         {statusAnnouncement}
       </div>
@@ -358,22 +504,32 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
             </div>
           </div>
         </div>
-      ) : parsedError ? (
+      ) : visibleError ? (
         <div
           role="alert"
           className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-danger/40 bg-danger-bg px-3 py-2 text-xs text-ink"
         >
           <span className="flex items-center gap-1.5">
-            <AlertCircle className="h-4 w-4 shrink-0 text-danger" strokeWidth={1.8} aria-hidden="true" />
-            <span>{parsedError.message}</span>
+            <AlertCircle
+              className="h-4 w-4 shrink-0 text-danger"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <span>{visibleError.message}</span>
           </span>
           <Button
             type="button"
             variant="secondary"
             size="sm"
             onClick={() => {
+              const shouldResendInput = Boolean(sendError && input.trim());
               clearError();
-              void regenerate();
+              setSendError(null);
+              if (shouldResendInput) {
+                void handleSubmit();
+              } else {
+                void regenerate();
+              }
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -435,6 +591,240 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
           Enter to send · Shift+Enter for new line
         </p>
       </div>
-    </main>
+    </div>
+  );
+}
+
+interface ChatSlotState {
+  key: number;
+  conversationId: string | undefined;
+  initialMessages: UIMessage[];
+}
+
+export interface ChatPanelProps {
+  timeZone: string;
+  isVisible: boolean;
+  onTasksMutated: () => void;
+}
+
+export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProps) {
+  const {
+    data: conversations = [],
+    isLoading: isListLoading,
+    error: listError,
+    mutate: mutateConversations,
+  } = useSWR<ConversationDto[]>(CONVERSATIONS_LIST_KEY, fetchConversations, {
+    revalidateOnFocus: false,
+  });
+
+  // Per-user daily cap state lives above the keyed chat instance so New chat never clears it.
+  const [dailyCap, setDailyCap] = useState<DailyCapState | null>(null);
+  const [chatSlot, setChatSlot] = useState<ChatSlotState>({
+    key: 0,
+    conversationId: undefined,
+    initialMessages: [],
+  });
+  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(
+    undefined,
+  );
+  const [loadingConversation, setLoadingConversation] = useState(false);
+  const [loadError, setLoadError] = useState<{ id: string; message: string } | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [deletingConversation, setDeletingConversation] = useState<ConversationDto | null>(null);
+
+  const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPendingLoad = useCallback(() => {
+    loadSeqRef.current += 1;
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingLoad();
+    };
+  }, [cancelPendingLoad]);
+
+  const handleNewChat = useCallback(() => {
+    cancelPendingLoad();
+    setLoadingConversation(false);
+    setLoadError(null);
+    setSelectedConversationId(undefined);
+    setChatSlot((prev) => ({
+      key: prev.key + 1,
+      conversationId: undefined,
+      initialMessages: [],
+    }));
+  }, [cancelPendingLoad]);
+
+  const handleSelectConversation = useCallback(
+    async (id: string) => {
+      cancelPendingLoad();
+      const seq = loadSeqRef.current;
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+
+      setSelectedConversationId(id);
+      setLoadingConversation(true);
+      setLoadError(null);
+
+      try {
+        const conversation = await fetchConversation(id, controller.signal);
+        if (seq !== loadSeqRef.current) return;
+        setChatSlot((prev) => ({
+          key: prev.key + 1,
+          conversationId: conversation.id,
+          initialMessages: toUIMessages(conversation.messages),
+        }));
+      } catch (err) {
+        if (controller.signal.aborted || seq !== loadSeqRef.current) return;
+        setLoadError({
+          id,
+          message: getFriendlyErrorMessage(
+            err,
+            "Conversation couldn't load. Check your connection and try again.",
+          ),
+        });
+      } finally {
+        if (seq === loadSeqRef.current) {
+          setLoadingConversation(false);
+          loadAbortRef.current = null;
+        }
+      }
+    },
+    [cancelPendingLoad],
+  );
+
+  const handleConversationCreated = useCallback(
+    (id: string) => {
+      // Update selected id WITHOUT changing chatSlot.key so the live stream continues uninterrupted.
+      setSelectedConversationId(id);
+      void mutateConversations();
+    },
+    [mutateConversations],
+  );
+
+  const handleRenameConversation = useCallback(
+    async (id: string, title: string) => {
+      await renameConversation(id, title);
+      await mutateConversations();
+    },
+    [mutateConversations],
+  );
+
+  const handleDeleteConfirm = useCallback(
+    async (conversation: ConversationDto) => {
+      await deleteConversation(conversation.id);
+      await mutateConversations();
+      if (conversation.id === selectedConversationId) {
+        handleNewChat();
+      }
+    },
+    [mutateConversations, selectedConversationId, handleNewChat],
+  );
+
+  const handleDailyCapReached = useCallback((state: DailyCapState) => {
+    setDailyCap(state);
+  }, []);
+
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <ConversationSidebar
+        conversations={conversations}
+        isLoading={isListLoading}
+        error={listError}
+        selectedConversationId={selectedConversationId}
+        timeZone={timeZone}
+        isDrawerOpen={isDrawerOpen}
+        triggerRef={drawerTriggerRef}
+        onCloseDrawer={() => setIsDrawerOpen(false)}
+        onRetryList={() => void mutateConversations()}
+        onNewChat={handleNewChat}
+        onSelectConversation={(id) => void handleSelectConversation(id)}
+        onRenameConversation={handleRenameConversation}
+        onRequestDeleteConversation={setDeletingConversation}
+      />
+
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <h1 className="sr-only">Agent Chat</h1>
+
+        {/* Mobile sidebar trigger bar */}
+        <div className="flex items-center border-b border-line bg-surface px-4 py-1.5 md:hidden">
+          <button
+            ref={drawerTriggerRef}
+            type="button"
+            aria-label="Open conversations"
+            aria-expanded={isDrawerOpen}
+            onClick={() => setIsDrawerOpen(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-sm px-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle"
+          >
+            <PanelLeft className="h-[18px] w-[18px] text-muted" strokeWidth={1.8} aria-hidden="true" />
+            <span>Conversations</span>
+          </button>
+        </div>
+
+        {loadingConversation ? (
+          <div
+            className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-4 px-4 py-6 sm:px-6"
+            aria-label="Loading conversation"
+          >
+            <div className="ml-auto h-10 w-2/5 rounded-[14px] bg-subtle" aria-hidden="true" />
+            <div className="h-16 w-4/5 rounded-[14px] bg-subtle" aria-hidden="true" />
+            <div className="h-12 w-3/5 rounded-[14px] bg-subtle" aria-hidden="true" />
+          </div>
+        ) : loadError ? (
+          <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col items-start justify-center px-4 py-6 sm:px-6">
+            <div
+              role="alert"
+              className="w-full rounded-md border border-danger/40 bg-danger-bg p-4 text-sm text-ink"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                <p>{loadError.message}</p>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleSelectConversation(loadError.id)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={handleNewChat}>
+                  Start new chat
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <ConversationChat
+            key={chatSlot.key}
+            conversationId={chatSlot.conversationId}
+            initialMessages={chatSlot.initialMessages}
+            timeZone={timeZone}
+            isVisible={isVisible}
+            dailyCap={dailyCap}
+            onDailyCapReached={handleDailyCapReached}
+            onConversationCreated={handleConversationCreated}
+            onTasksMutated={onTasksMutated}
+          />
+        )}
+      </main>
+
+      <DeleteConversationDialog
+        conversation={deletingConversation}
+        onClose={() => setDeletingConversation(null)}
+        onConfirm={handleDeleteConfirm}
+      />
+    </div>
   );
 }

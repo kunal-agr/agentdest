@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./render";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { DeleteConfirmDialog } from "@/components/tasks/DeleteConfirmDialog";

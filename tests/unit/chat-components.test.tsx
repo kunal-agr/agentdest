@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "./render";
 import userEvent from "@testing-library/user-event";
 import {
   isToolUIPart,
@@ -295,8 +295,14 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
     const user = userEvent.setup();
     const onTasksMutated = vi.fn();
 
-    globalThis.fetch = vi.fn(async () =>
-      makeSseResponse([
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/conversations")) {
+        return new Response(JSON.stringify({ conversations: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return makeSseResponse([
         { type: "start", messageId: "a1" },
         { type: "start-step" },
         {
@@ -343,8 +349,8 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
         { type: "text-end", id: "txt1" },
         { type: "finish-step" },
         { type: "finish", finishReason: "stop" },
-      ]),
-    ) as typeof fetch;
+      ]);
+    }) as typeof fetch;
 
     render(<ChatPanel timeZone="Asia/Kolkata" isVisible={true} onTasksMutated={onTasksMutated} />);
 
@@ -365,8 +371,14 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
   it("handles 429 DAILY_CAP using the real /api/chat payload shape and disables the Agent input", async () => {
     const user = userEvent.setup();
 
-    globalThis.fetch = vi.fn(async () =>
-      new Response(
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/conversations")) {
+        return new Response(JSON.stringify({ conversations: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
         JSON.stringify({
           error: {
             code: "RATE_LIMITED",
@@ -379,8 +391,8 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
           },
         }),
         { status: 429, headers: { "content-type": "application/json" } },
-      ),
-    ) as typeof fetch;
+      );
+    }) as typeof fetch;
 
     render(<ChatPanel timeZone="Asia/Kolkata" isVisible={true} onTasksMutated={vi.fn()} />);
 
@@ -395,8 +407,14 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
   it("preserves unsent text when sendMessage fails with a recoverable error", async () => {
     const user = userEvent.setup();
 
-    globalThis.fetch = vi.fn(async () =>
-      new Response(
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/conversations")) {
+        return new Response(JSON.stringify({ conversations: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
         JSON.stringify({
           error: {
             code: "MODEL_UNAVAILABLE",
@@ -404,8 +422,8 @@ describe("ChatPanel (FR-CHAT-001, 002, 006, FR-LIMIT-003)", () => {
           },
         }),
         { status: 503, headers: { "content-type": "application/json" } },
-      ),
-    ) as typeof fetch;
+      );
+    }) as typeof fetch;
 
     render(<ChatPanel timeZone="Asia/Kolkata" isVisible={true} onTasksMutated={vi.fn()} />);
 

@@ -188,9 +188,9 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 **Goal:** conversation sidebar UI for managing persistent conversations.
 **Covers:** FR-CHAT-005, FR-CONV-007 (UI delete confirmation).
 
-- [ ] Sidebar: new, switch, rename, delete (with confirmation)
-- [ ] Load selected conversation history on switch and reload
-- [ ] Component tests for sidebar and delete confirmation
+- [x] Sidebar: new, switch, rename, delete (with confirmation)
+- [x] Load selected conversation history on switch and reload
+- [x] Component tests for sidebar and delete confirmation
 
 **Done when:** users can create, switch, rename, and delete conversations from the UI; reload keeps history; a second conversation has no knowledge of the first.
 

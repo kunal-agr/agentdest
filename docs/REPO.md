@@ -54,7 +54,8 @@ todo-agent/
 │   ├── lib/
 │   │   ├── auth.ts                   Lazy Auth.js v5 config (DrizzleAdapter, Google provider, DB sessions)
 │   │   ├── current-user.ts           getCurrentUser() and getCurrentUserId() (throws 401 UNAUTHORIZED when signed out)
-│   │   ├── dates.ts                  APP_TIMEZONE-aware date range, overdue, datetime-local, and display helpers
+│   │   ├── conversations-api.ts      Client fetch helpers for /api/conversations* (reuses ApiError, getFriendlyErrorMessage)
+│   │   ├── dates.ts                  APP_TIMEZONE-aware date range, overdue, datetime-local, due-date, and relative-date helpers
 │   │   ├── env.ts                    Zod-validated environment parser with cached getEnv()
 │   │   ├── errors.ts                 AppError and HTTP-mapped subclasses
 │   │   ├── http.ts                   handleRoute(), mapErrorToResponse(), parseJsonBody()
@@ -85,7 +86,9 @@ todo-agent/
 │   │   ├── auth/
 │   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
 │   │   ├── chat/
-│   │   │   ├── ChatPanel.tsx         Real useChat panel (streaming, Stop, Retry, bounded auto-scroll, status-only aria-live, 429 daily cap UI)
+│   │   │   ├── ChatPanel.tsx         Keyed ConversationChat + sidebar host (StrictMode-safe transport, streaming, Retry, per-user dailyCap)
+│   │   │   ├── ConversationSidebar.tsx Desktop 260px sidebar + mobile slide-over drawer (overflow menu keyboard nav, inline rename)
+│   │   │   ├── DeleteConversationDialog.tsx Cancel-first delete confirmation dialog (reuses Dialog.tsx)
 │   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
 │   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, sanitized args, neutral confirmation_required note)
 │   │   │   └── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
@@ -135,9 +138,11 @@ todo-agent/
 │   └── unit/
 │       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests (incl. details shape)
 │       ├── chat-components.test.tsx  ChatPanel, ToolCallCard, MarkdownMessage, ModeToggle, WorkspaceShell, scroll helpers (real UIMessage shapes)
+│       ├── conversation-sidebar.test.tsx Sidebar, drawer keyboard nav, rename/delete, late stream isolation, StrictMode & Retry tests
 │       ├── conversation.service.test.ts Unit tests: title truncation, safe history window, incomplete tool stripping, NotFoundError
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
+│       ├── render.tsx                Shared component-test render helper wrapped in <React.StrictMode>
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
 │       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
 │       └── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
@@ -146,7 +151,7 @@ todo-agent/
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4 & 5a complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a & 5b complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists
