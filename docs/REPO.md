@@ -38,11 +38,11 @@ todo-agent/
 │   │   │       └── [id]/
 │   │   │           ├── route.ts      GET/PATCH/DELETE /api/tasks/:id
 │   │   │           └── complete/route.ts  POST /api/tasks/:id/complete (idempotent)
-│   │   ├── chat/page.tsx             Temporary Phase 2 chat page (auth-guarded; replaced in Phase 4)
+│   │   ├── chat/page.tsx             Redirects legacy /chat route to / (unified workspace)
 │   │   ├── login/page.tsx            Google sign-in page (redirects signed-in users to /, maps auth errors)
 │   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink, --google-*)
 │   │   ├── layout.tsx                Root layout loading fonts + static THEME_BOOTSTRAP_SCRIPT
-│   │   └── page.tsx                  Dynamic Server Component: auth guard (/login redirect) + APP_TIMEZONE -> TaskWorkspace
+│   │   └── page.tsx                  Dynamic Server Component: auth guard (/login redirect) + APP_TIMEZONE -> WorkspaceShell
 │   ├── db/
 │   │   ├── client.ts                 Lazy Drizzle + pg Pool client, health check, pool close helper
 │   │   ├── schema.ts                 Drizzle schema (tasks, users, accounts, sessions, verification_tokens, chat_usage_events)
@@ -77,10 +77,14 @@ todo-agent/
 │   │       ├── bulk-update-tasks.ts  bulkUpdateTasks tool (max 50, atomic)
 │   │       └── bulk-delete-tasks.ts  bulkDeleteTasks stub (unique ids, all-or-nothing NOT_FOUND, never deletes)
 │   ├── components/
+│   │   ├── WorkspaceShell.tsx        Single-page Classic/Agent shell (useSyncExternalStore mode, keeps both mounted, SWR revalidation)
 │   │   ├── auth/
 │   │   │   └── LoginCard.tsx         Minimal Google sign-in card w/ official G mark, loading, error + retry
 │   │   ├── chat/
-│   │   │   └── TempChatClient.tsx    Temporary Phase 2 useChat client (semantic tokens; replaced in Phase 4)
+│   │   │   ├── ChatPanel.tsx         Real useChat panel (streaming, Stop, Retry, bounded auto-scroll, status-only aria-live, 429 daily cap UI)
+│   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
+│   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, sanitized args, neutral confirmation_required note)
+│   │   │   └── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
 │   │   │   ├── QuickAddForm.tsx      Inline quick-add form preserving input on error
@@ -91,10 +95,11 @@ todo-agent/
 │   │   │   └── TaskWorkspace.tsx     SWR-backed Classic UI orchestrator and action error banner
 │   │   └── ui/
 │   │       ├── AccountMenu.tsx       Circular avatar w/ initials fallback, keyboard menu, Sign out
-│   │       ├── AppHeader.tsx         64px header w/ logo, reserved Phase 4 toggle slot, ThemeToggle, AccountMenu
+│   │       ├── AppHeader.tsx         64px header w/ logo, ModeToggle slot, ThemeToggle, AccountMenu
 │   │       ├── Badge.tsx             PriorityBadge (dot + text label)
 │   │       ├── Button.tsx            Token-based button variants (primary, secondary, danger, ghost)
 │   │       ├── Dialog.tsx            Native <dialog> wrapper (centered desktop / bottom-sheet mobile)
+│   │       ├── ModeToggle.tsx        Classic/Agent segmented toggle (aria-pressed, arrow keys, localStorage helpers)
 │   │       └── ThemeToggle.tsx       System/Light/Dark toggle via useSyncExternalStore
 │   ├── repositories/
 │   │   └── task.repository.ts        TaskRepository interface + Drizzle implementation (user_id scoped, transactional bulk)
@@ -119,7 +124,8 @@ todo-agent/
 │   │   ├── tasks.api.test.ts         Route tests: 401 unauthenticated, two-user isolation, CRUD, no userId in DTO
 │   │   └── tools.integration.test.ts Tool integration tests: bulkUpdate rollback, delete stubs leave DB untouched
 │   └── unit/
-│       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests
+│       ├── auth-and-rate-limit.test.tsx  Auth helpers, HomePage redirect, LoginCard, AccountMenu, RateLimiter unit tests (incl. details shape)
+│       ├── chat-components.test.tsx  ChatPanel, ToolCallCard, MarkdownMessage, ModeToggle, WorkspaceShell, scroll helpers (real UIMessage shapes)
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
@@ -130,7 +136,7 @@ todo-agent/
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
     ├── CONTEXT.md                    Session memory: what happened, current focus, next step
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a & 3b complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b & 4 complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists

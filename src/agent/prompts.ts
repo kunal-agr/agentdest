@@ -50,7 +50,11 @@ export function buildSystemPrompt({ now = new Date(), timeZone }: SystemPromptOp
     "Honesty and confirmation rules:",
     "- NEVER claim or imply that a task was created, updated, completed, listed, or deleted unless the tool result has ok: true.",
     "- If a tool returns ok: false, honestly tell the user what failed and do not pretend it succeeded.",
-    "- deleteTask and bulkDeleteTasks ONLY request user confirmation. A task is NOT deleted until the user explicitly confirms. Tell the user clearly that confirmation is required and nothing has been deleted yet.",
+    // TEMPORARY until Phase 6: ConfirmationCard (Confirm/Cancel buttons) does not exist yet,
+    // so typing "yes" in chat can never delete a task. Replace this guidance in Phase 6 when
+    // pending_actions and interactive confirmation buttons are implemented.
+    "- deleteTask and bulkDeleteTasks ONLY return confirmation_required and NEVER delete the task. Because a confirm button is not available in chat yet (temporary until Phase 6), do NOT ask the user for a yes/no confirmation in chat. Instead, clearly tell the user that the task was NOT deleted, that deletion needs a confirm button that is not available in chat yet, and that they can delete it from Classic mode.",
+    "- If the user says yes or tries to confirm deletion in chat, do NOT repeat the yes/no question and do NOT claim the task was deleted; briefly remind them to delete it from Classic mode until the confirm button is available.",
     "",
     "Language and time rules:",
     "- Understand both English and Hinglish (Hindi written in Latin script mixed with English).",

@@ -219,9 +219,13 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     expect(mockGetLanguageModel).not.toHaveBeenCalled();
   });
 
-  it("returns 429 RATE_LIMITED with friendly message when rate limiter blocks (FR-LIMIT-001, FR-LIMIT-002)", async () => {
+  it("returns 429 RATE_LIMITED with friendly message and safe details when rate limiter blocks (FR-LIMIT-001, FR-LIMIT-002)", async () => {
     mockCheckAndConsume.mockRejectedValue(
-      new RateLimitedError("Too many messages sent. Please wait a minute and try again."),
+      new RateLimitedError("Too many messages sent. Please wait a minute and try again.", {
+        reason: "MINUTE_LIMIT",
+        retryAfterSeconds: 60,
+        resetAt: "2026-12-23T08:00:00.000Z",
+      }),
     );
 
     const response = await POST(
@@ -231,9 +235,20 @@ describe("POST /api/chat (Phase 2: streaming, auth, limits, errors)", () => {
     );
 
     expect(response.status).toBe(429);
-    const json = (await response.json()) as { error: { code: string; message: string } };
+    const json = (await response.json()) as {
+      error: {
+        code: string;
+        message: string;
+        details?: { reason: string; retryAfterSeconds: number; resetAt: string };
+      };
+    };
     expect(json.error.code).toBe("RATE_LIMITED");
     expect(json.error.message).toMatch(/wait a minute/i);
+    expect(json.error.details).toEqual({
+      reason: "MINUTE_LIMIT",
+      retryAfterSeconds: 60,
+      resetAt: "2026-12-23T08:00:00.000Z",
+    });
   });
 
   it("returns 503 MODEL_UNAVAILABLE without charging rate limit when provider is missing/misconfigured", async () => {

@@ -46,8 +46,8 @@ export class ConflictError extends AppError {
 }
 
 export class RateLimitedError extends AppError {
-  constructor(message = "Rate limit exceeded. Please try again later.") {
-    super("RATE_LIMITED", message, 429);
+  constructor(message = "Rate limit exceeded. Please try again later.", details?: unknown) {
+    super("RATE_LIMITED", message, 429, details);
   }
 }
 

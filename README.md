@@ -87,6 +87,17 @@ Track progress in [`docs/PHASES.md`](docs/PHASES.md). Current phase: **3b (compl
    npm run agent:cli -- --user <your-user-id> "add task buy milk tomorrow 5pm"
    ```
 
+## Manual Agent Mode Prompts (English & Hinglish)
+
+Switch to **Agent** mode in the top header and test these prompts manually:
+
+- `"kal 5 baje milk lana add kar"` — should either ask AM/PM if unclear or create the task in `APP_TIMEZONE` with a `Create task` tool card.
+- `"aaj 7pm ko gym jaana add kar"` — unambiguous Hinglish create.
+- `"mera pending high priority tasks dikhao"` — should call `getAllTasks` / `getPendingTasks` and reply in Hinglish.
+- `"Add task submit quarterly report tomorrow at 3pm"` — English create; switching back to **Classic** mode should show it without manual refresh.
+- `"complete the milk task"` — should search first (`getAllTasks`), then call `completeTask`.
+- `"delete the milk task"` — should show a neutral **"Waiting for confirmation"** card stating the task has **NOT** been deleted yet (full Confirm/Cancel flow arrives in Phase 6).
+
 ## Environment variables
 
 See `.env.example`. Real keys go only in `.env.local`, which is never committed.
@@ -113,6 +124,7 @@ Fill this in at the end of Phase 0 with the installed versions.
 | AI SDK (`ai`) | 7.1.18 |
 | `@ai-sdk/google` | 4.0.148 |
 | `@ai-sdk/react` | 4.0.214 |
+| `react-markdown` | 10.1.0 (pinned exact; no plugins, no `img`, http/https links only) |
 | `next-auth` | 5.0.0-beta.32 (pinned exact; see ADR #10) |
 | `@auth/drizzle-adapter` | 1.11.3 |
 | PostgreSQL | 19 (local install) |

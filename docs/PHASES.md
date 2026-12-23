@@ -93,7 +93,7 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 - [x] Sign-in page (`app/login/page.tsx`) with Google button, friendly failure message + retry; redirect unauthenticated app visitors to sign-in
 - [x] Header account menu showing signed-in user's name/avatar (with initials fallback) and sign-out action
 - [x] Per-user rate limit (`RATE_LIMIT_PER_MINUTE`) and daily message cap (`DAILY_MESSAGE_CAP`) as a reusable DB-backed service with transactional check-and-insert and old-row cleanup (to be wired to `POST /api/chat` in Phase 2; never applied to classic CRUD)
-- [ ] *(Moved to Phase 4)* Chat UI state for daily cap reached (disabled input with clear explanation; Classic mode keeps working)
+- [x] *(Moved to Phase 4)* Chat UI state for daily cap reached (disabled input with clear explanation; Classic mode keeps working)
 - [x] Tests: two real users isolated, unauthenticated requests rejected with 401, sign-in redirect, rate limit / daily cap tests
 
 **Done when:** Google sign-in/sign-out works end to end; unauthenticated API calls return 401; two real Google users cannot see each other's tasks; rate-limit and daily-cap service rules are verified (wiring to `/api/chat` happens in Phase 2).
@@ -153,12 +153,12 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 **Goal:** manage tasks by chatting in the real UI.
 **Covers:** FR-UI-008, FR-CHAT-001 to 003, 006, FR-AGENT-009.
 
-- [ ] Single-page layout with a **Classic / Agent** mode toggle, one mode visible at a time (same layout on mobile)
-- [ ] `useChat` integration: streaming text, stop button, retry on error
-- [ ] ToolCallCard for each tool call (name, arguments, status, result summary)
-- [ ] Revalidate the task list when switching back from Agent mode to Classic mode so agent changes show up
-- [ ] Hinglish check: test prompts in English and Hinglish, including ambiguous times like `"5 baje"`
-- [ ] Component tests for mode toggle, message rendering, and tool-call rendering
+- [x] Single-page layout with a **Classic / Agent** mode toggle, one mode visible at a time (same layout on mobile)
+- [x] `useChat` integration: streaming text, stop button, retry on error
+- [x] ToolCallCard for each tool call (name, arguments, status, result summary)
+- [x] Revalidate the task list when switching back from Agent mode to Classic mode so agent changes show up
+- [x] Hinglish check: test prompts in English and Hinglish, including ambiguous times like `"5 baje"`
+- [x] Component tests for mode toggle, message rendering, and tool-call rendering
 
 **Done when:** typing "kal 5 baje milk lana add kar" in Agent mode shows a tool card (or asks AM/PM when unclear), and switching back to Classic mode shows the new task without a manual refresh; errors show friendly messages.
 

@@ -183,7 +183,15 @@ describe("Phase 1.5 Auth, UI & RateLimiter (unit)", () => {
       minuteRemaining: 0,
       dailyRemaining: 1,
     });
-    await expect(limiter.checkAndConsume("user-a")).rejects.toThrow(RateLimitedError);
+    await expect(limiter.checkAndConsume("user-a")).rejects.toSatisfy((error: unknown) => {
+      if (!(error instanceof RateLimitedError)) return false;
+      expect(error.details).toEqual({
+        reason: "MINUTE_LIMIT",
+        retryAfterSeconds: 60,
+        resetAt: "2026-12-22T10:01:00.000Z",
+      });
+      return true;
+    });
 
     // Other user is isolated
     await expect(limiter.checkAndConsume("user-b")).resolves.toEqual({
@@ -197,7 +205,21 @@ describe("Phase 1.5 Auth, UI & RateLimiter (unit)", () => {
       minuteRemaining: 1,
       dailyRemaining: 0,
     });
-    await expect(limiter.checkAndConsume("user-a")).rejects.toThrow(/daily AI limit/i);
+    await expect(limiter.checkAndConsume("user-a")).rejects.toSatisfy((error: unknown) => {
+      if (!(error instanceof RateLimitedError)) return false;
+      expect(error.message).toMatch(/daily AI limit/i);
+      expect(error.details).toEqual({
+        reason: "DAILY_CAP",
+        retryAfterSeconds: expect.any(Number),
+        resetAt: expect.any(String),
+      });
+      expect(Object.keys(error.details as Record<string, unknown>).sort()).toEqual([
+        "reason",
+        "resetAt",
+        "retryAfterSeconds",
+      ]);
+      return true;
+    });
 
     // Next day resets daily cap
     now = new Date("2026-12-23T00:00:05.000Z");

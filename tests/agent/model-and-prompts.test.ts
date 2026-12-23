@@ -103,8 +103,19 @@ describe("system prompt (FR-AGENT-006, FR-SAFE-003, FR-SAFE-004)", () => {
     expect(prompt).toMatch(/clarifying question/i);
     expect(prompt).toMatch(/ok: true/i);
     expect(prompt).toMatch(/ok: false/i);
-    expect(prompt).toMatch(/NOT deleted until the user explicitly confirms/i);
     expect(prompt).toMatch(/untrusted data/i);
+  });
+
+  it("uses temporary Phase 4 delete guidance until Phase 6 confirm buttons exist", () => {
+    const prompt = buildSystemPrompt({ timeZone: "Asia/Kolkata" });
+
+    expect(prompt).toMatch(/NEVER claim or imply that a task was .* deleted unless the tool result has ok: true/i);
+    expect(prompt).toMatch(/confirmation_required/i);
+    expect(prompt).toMatch(/do NOT ask the user for a yes\/no confirmation in chat/i);
+    expect(prompt).toMatch(/task was NOT deleted/i);
+    expect(prompt).toMatch(/confirm button.*not available in chat yet/i);
+    expect(prompt).toMatch(/Classic mode/i);
+    expect(prompt).toMatch(/do NOT repeat the yes\/no question/i);
   });
 });
 

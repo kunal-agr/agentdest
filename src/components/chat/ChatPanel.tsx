@@ -1,0 +1,407 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, getToolName, isTextUIPart, isToolUIPart } from "ai";
+import { AlertCircle, LoaderCircle, MessageSquare, RotateCcw, Send, Square } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
+import { ToolCallCard } from "@/components/chat/ToolCallCard";
+import { Button } from "@/components/ui/Button";
+
+export const DAILY_LIMIT_MESSAGE =
+  "You've reached your daily AI limit. You can keep managing tasks in Classic mode, or try again after your limit resets.";
+
+const MUTATING_TOOL_NAMES = new Set([
+  "createTask",
+  "updateTask",
+  "completeTask",
+  "bulkCreateTasks",
+  "bulkUpdateTasks",
+]);
+
+const EXAMPLE_PROMPTS = [
+  "Add task submit quarterly report tomorrow at 3pm",
+  "kal 5 baje milk lana add kar",
+  "Show my pending high priority tasks",
+] as const;
+
+interface ParsedApiError {
+  code?: string;
+  message: string;
+  reason?: string;
+  resetAt?: string;
+}
+
+function parseChatError(error: Error): ParsedApiError {
+  const raw = error.message?.trim();
+  if (!raw) {
+    return {
+      message: "Something went wrong while sending your message. Please try again.",
+    };
+  }
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: {
+        code?: unknown;
+        message?: unknown;
+        details?: { reason?: unknown; resetAt?: unknown };
+      };
+    };
+    const code = typeof parsed.error?.code === "string" ? parsed.error.code : undefined;
+    const message =
+      typeof parsed.error?.message === "string" && parsed.error.message.trim().length > 0
+        ? parsed.error.message
+        : "Something went wrong while sending your message. Please try again.";
+    const reason =
+      typeof parsed.error?.details?.reason === "string" ? parsed.error.details.reason : undefined;
+    const resetAt =
+      typeof parsed.error?.details?.resetAt === "string"
+        ? parsed.error.details.resetAt
+        : undefined;
+    return { code, message, reason, resetAt };
+  } catch {
+    return { message: raw };
+  }
+}
+
+function formatResetTime(iso: string, timeZone: string): string | null {
+  try {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return null;
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      month: "short",
+      day: "numeric",
+    }).format(date);
+  } catch {
+    return null;
+  }
+}
+
+function isOkEnvelope(output: unknown): boolean {
+  return (
+    output !== null &&
+    typeof output === "object" &&
+    (output as { ok?: unknown }).ok === true
+  );
+}
+
+export interface ChatPanelProps {
+  timeZone: string;
+  isVisible: boolean;
+  onTasksMutated: () => void;
+}
+
+export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProps) {
+  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/chat" }), []);
+  const [input, setInput] = useState("");
+  const [dailyCap, setDailyCap] = useState<{ message: string; resetAt?: string } | null>(null);
+
+  const { messages, sendMessage, stop, regenerate, status, error, clearError } = useChat({
+    transport,
+    onError: (err) => {
+      const parsed = parseChatError(err);
+      if (parsed.code === "RATE_LIMITED" && parsed.reason === "DAILY_CAP") {
+        setDailyCap({
+          message: DAILY_LIMIT_MESSAGE,
+          resetAt: parsed.resetAt,
+        });
+      }
+    },
+  });
+
+  const mutatedToolCallIdsRef = useRef<Set<string>>(new Set());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Tracks whether the user *was* at the bottom before new streamed content arrived.
+  const wasAtBottomRef = useRef(true);
+
+  const isBusy = status === "submitted" || status === "streaming";
+  const parsedError = error ? parseChatError(error) : null;
+  const isDailyCapError =
+    parsedError?.code === "RATE_LIMITED" && parsedError.reason === "DAILY_CAP";
+  const effectiveDailyCap =
+    dailyCap ??
+    (isDailyCapError
+      ? { message: DAILY_LIMIT_MESSAGE, resetAt: parsedError.resetAt }
+      : null);
+
+  // Derive polite status announcements only from status transitions (never streaming tokens).
+  const hasAssistantReply = messages.some((m) => m.role === "assistant");
+  const statusAnnouncement =
+    status === "submitted"
+      ? "AgentDest is working."
+      : status === "ready" && hasAssistantReply
+        ? "Response complete."
+        : status === "error"
+          ? "An error occurred while generating a response."
+          : "";
+
+  // Revalidate task list after any successful mutating tool call completes.
+  useEffect(() => {
+    let mutated = false;
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      for (const part of message.parts) {
+        if (!isToolUIPart(part) || part.state !== "output-available") continue;
+        const toolName = getToolName(part);
+        if (!MUTATING_TOOL_NAMES.has(toolName)) continue;
+        if (mutatedToolCallIdsRef.current.has(part.toolCallId)) continue;
+        if (isOkEnvelope(part.output)) {
+          mutatedToolCallIdsRef.current.add(part.toolCallId);
+          mutated = true;
+        }
+      }
+    }
+    if (mutated) {
+      onTasksMutated();
+    }
+  }, [messages, onTasksMutated]);
+
+  function scrollToBottom() {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+
+  // Auto-scroll to bottom on new content only when the user was already at the bottom.
+  useEffect(() => {
+    if (!shouldAutoScrollToBottom({ isVisible, wasAtBottom: wasAtBottomRef.current })) {
+      return;
+    }
+    scrollToBottom();
+  }, [messages, status, isVisible]);
+
+  // Resize textarea up to max 5 lines (CSS max-h-32 caps height).
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [input]);
+
+  function handleScroll() {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    wasAtBottomRef.current = isNearBottom({
+      scrollHeight: el.scrollHeight,
+      scrollTop: el.scrollTop,
+      clientHeight: el.clientHeight,
+    });
+  }
+
+  async function handleSubmit(event?: FormEvent) {
+    event?.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed || isBusy || effectiveDailyCap) return;
+    clearError();
+    wasAtBottomRef.current = true;
+    scrollToBottom();
+    setInput("");
+    try {
+      await sendMessage({ text: trimmed });
+    } catch {
+      // Preserve unsent text on recoverable failures.
+      setInput(trimmed);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void handleSubmit();
+    }
+  }
+
+  const formattedReset = effectiveDailyCap?.resetAt
+    ? formatResetTime(effectiveDailyCap.resetAt, timeZone)
+    : null;
+
+  return (
+    <main className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
+      <h1 className="sr-only">Agent Chat</h1>
+
+      <div className="sr-only" aria-live="polite">
+        {statusAnnouncement}
+      </div>
+
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        role="log"
+        aria-label="Conversation messages"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
+      >
+        {messages.length === 0 ? (
+          <div className="my-auto flex flex-col items-start gap-3 py-10">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-line bg-subtle text-muted">
+              <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="font-display text-lg font-semibold text-ink">
+                Tell AgentDest what you want to get done.
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                You can write in English or Hinglish. Try one of these:
+              </p>
+            </div>
+            <ul className="space-y-1.5 text-sm text-muted">
+              {EXAMPLE_PROMPTS.map((prompt) => (
+                <li key={prompt} className="leading-relaxed">
+                  &ldquo;{prompt}&rdquo;
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {messages.map((message) => {
+          const isUser = message.role === "user";
+
+          if (isUser) {
+            const text = message.parts
+              .filter(isTextUIPart)
+              .map((part) => part.text)
+              .join("");
+
+            return (
+              <div
+                key={message.id}
+                className="ml-auto max-w-[78%] rounded-[14px] rounded-br-xs border border-line bg-raised px-3.5 py-2.5 text-sm leading-[21px] whitespace-pre-wrap text-ink"
+              >
+                {text}
+              </div>
+            );
+          }
+
+          return (
+            <div key={message.id} className="mr-auto w-full max-w-full space-y-2.5">
+              <div className="text-xs font-medium text-muted">AgentDest</div>
+              {message.parts.map((part, index) => {
+                if (isTextUIPart(part)) {
+                  if (!part.text) return null;
+                  return <MarkdownMessage key={`${message.id}-text-${index}`} content={part.text} />;
+                }
+                if (isToolUIPart(part)) {
+                  return <ToolCallCard key={part.toolCallId} part={part} />;
+                }
+                return null;
+              })}
+            </div>
+          );
+        })}
+
+        {status === "submitted" ? (
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <span>Working…</span>
+          </div>
+        ) : null}
+      </div>
+
+      {effectiveDailyCap ? (
+        <div
+          role="alert"
+          className="mb-3 rounded-sm border border-warning/40 bg-warning-bg px-3.5 py-2.5 text-xs leading-relaxed text-ink"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <div>
+              <p>{effectiveDailyCap.message}</p>
+              {formattedReset ? (
+                <p className="mt-1 text-muted">Resets around {formattedReset}.</p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : parsedError ? (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-danger/40 bg-danger-bg px-3 py-2 text-xs text-ink"
+        >
+          <span className="flex items-center gap-1.5">
+            <AlertCircle className="h-4 w-4 shrink-0 text-danger" strokeWidth={1.8} aria-hidden="true" />
+            <span>{parsedError.message}</span>
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              clearError();
+              void regenerate();
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="sticky bottom-0 bg-app pb-[env(safe-area-inset-bottom)]">
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className={`flex min-h-[56px] items-end gap-2 rounded-[14px] border border-line bg-surface p-2 focus-within:ring-2 focus-within:ring-focus ${
+            effectiveDailyCap ? "bg-subtle" : ""
+          }`}
+        >
+          <label htmlFor="agent-chat-input" className="sr-only">
+            Message AgentDest
+          </label>
+          <textarea
+            ref={textareaRef}
+            id="agent-chat-input"
+            rows={1}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={isBusy || Boolean(effectiveDailyCap)}
+            maxLength={4000}
+            placeholder={
+              effectiveDailyCap
+                ? "Daily AI limit reached — switch to Classic mode to manage tasks."
+                : "Message AgentDest…"
+            }
+            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:text-muted"
+          />
+
+          {isBusy ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              onClick={() => void stop()}
+              aria-label="Stop generating"
+            >
+              <Square className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              variant="primary"
+              size="icon"
+              disabled={!input.trim() || Boolean(effectiveDailyCap)}
+              aria-label="Send message"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
+        </form>
+        <p className="mt-1.5 hidden text-center text-[11px] text-faint sm:block">
+          Enter to send · Shift+Enter for new line
+        </p>
+      </div>
+    </main>
+  );
+}

@@ -176,11 +176,20 @@ export class RateLimiter {
     });
 
     if (!result.allowed) {
+      const details = {
+        reason: result.reason,
+        retryAfterSeconds: result.retryAfterSeconds,
+        resetAt: result.resetAt,
+      };
       if (result.reason === "MINUTE_LIMIT") {
-        throw new RateLimitedError("Too many messages sent. Please wait a minute and try again.");
+        throw new RateLimitedError(
+          "Too many messages sent. Please wait a minute and try again.",
+          details,
+        );
       }
       throw new RateLimitedError(
         "You've reached your daily AI limit. You can keep managing tasks in Classic mode, or try again after your limit resets.",
+        details,
       );
     }
 
