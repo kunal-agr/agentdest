@@ -2,8 +2,12 @@ import type { StepResult, ToolSet } from "ai";
 import type { ToolCallLogEntryInput } from "@/services/tool-call-log.service";
 
 interface RecordedExecution {
+  stepIndex: number;
   toolCallId: string;
   toolName: string;
+  arguments: unknown;
+  result: unknown;
+  status: "success" | "error";
   durationMs: number;
 }
 
@@ -33,9 +37,25 @@ function serializeToolError(error: unknown): { ok: false; error: { code: string;
 export class ToolCallRecorder {
   private readonly durationsByCallId = new Map<string, RecordedExecution>();
   private readonly nowFn: () => number;
+  private executedCount = 0;
 
   constructor(nowFn: () => number = () => performance.now()) {
     this.nowFn = nowFn;
+  }
+
+  hasAnyExecution(): boolean {
+    return this.executedCount > 0;
+  }
+
+  getFallbackLogEntries(): ToolCallLogEntryInput[] {
+    return Array.from(this.durationsByCallId.values()).map((entry) => ({
+      stepIndex: entry.stepIndex,
+      toolName: entry.toolName,
+      arguments: entry.arguments ?? {},
+      result: entry.result,
+      status: entry.status,
+      durationMs: entry.durationMs,
+    }));
   }
 
   wrapTools<T extends ToolSet>(tools: T): T {
@@ -51,6 +71,7 @@ export class ToolCallRecorder {
       wrapped[toolName] = {
         ...toolDef,
         execute: async (input: unknown, options: unknown) => {
+          this.executedCount += 1;
           const toolCallId =
             typeof options === "object" &&
             options !== null &&
@@ -59,16 +80,29 @@ export class ToolCallRecorder {
               ? (options as { toolCallId: string }).toolCallId
               : `${toolName}-${this.durationsByCallId.size}`;
           const start = this.nowFn();
+          let capturedResult: unknown;
+          let capturedStatus: "success" | "error" = "error";
           try {
-            return await (originalExecute as (i: unknown, o: unknown) => Promise<unknown>)(
+            const output = await (originalExecute as (i: unknown, o: unknown) => Promise<unknown>)(
               input,
               options,
             );
+            capturedResult = output;
+            capturedStatus = classifyOutcome(output);
+            return output;
+          } catch (error) {
+            capturedResult = serializeToolError(error);
+            capturedStatus = "error";
+            throw error;
           } finally {
             const elapsed = Math.max(0, Math.round(this.nowFn() - start));
             this.durationsByCallId.set(toolCallId, {
+              stepIndex: 1,
               toolCallId,
               toolName,
+              arguments: input ?? {},
+              result: capturedResult ?? serializeToolError("Tool call produced no result."),
+              status: capturedStatus,
               durationMs: elapsed,
             });
           }

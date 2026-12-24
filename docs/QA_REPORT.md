@@ -24,7 +24,8 @@
 | QA-13 (non-UI) | Low | Agent mode / Text direction, 4100-char edge case, stale live region, StrictMode abort noise | Open | Later |
 | QA-14 | Observation | Agent mode / Token usage and >5s responses on multi-step turns | Open | Later |
 | QA-15 | Low | Agent mode / Replayed tool-call parts lack `thoughtSignature` (AI SDK warning) | Open | Later |
-| QA-16 | Low–Medium | Agent mode / Provider HTTP `429` handling in chat | Open | Later |
+| QA-16 | Low–Medium | Agent mode / Provider HTTP `429` / `503` / timeout handling in chat | Fixed | D |
+| QA-17 | High | Agent mode / Switching conversations mid-stream drops prompt & response | Open | Later |
 | Brand wordmark | — | Header/title spelling (`AgentDest`) | Open | Ignored |
 | Next.js Dev badge | — | Floating dev-only `N` badge overlap at `360px` / `390px` | Open | Ignored |
 
@@ -170,10 +171,23 @@
   - `@ai-sdk/google@4.0.148` includes `thoughtSignature` on candidate `functionCall` parts (`node_modules/@ai-sdk/google/dist/index.d.ts`) and reads `providerOptions.google.thoughtSignature` when converting tool calls back to Gemini requests (`dist/index.js`).
 - **What a fix would touch:** Capture `providerMetadata` in `AssistantPartsCollector.record()` (in `src/agent/run-agent.ts`), verify `convertToModelMessages()` forwards it as `providerOptions` (or map it to `callProviderMetadata` if required by v7), decide whether to strip it from client-facing responses, and note that synthetic `seedPendingDelete` history in `tests/evals/runner.ts` has no real signature.
 
-### `QA-16` — Low–Medium — Agent mode / Provider HTTP `429` handling in chat
-- **Batch:** Later
-- **Goal:** Check what the user actually sees in Agent mode when the Gemini API returns HTTP `429` (rate limit / quota exhausted) — distinct from our app's own `RATE_LIMITED` / `DAILY_CAP` `429`.
-- **Suspected area of code:** `src/agent/run-agent.ts` (`handleModelError` currently returns generic `FRIENDLY_PROVIDER_ERROR` for non-timeout errors) and `src/components/chat/ChatPanel.tsx`.
+### `QA-16` — Low–Medium — Agent mode / Provider HTTP `429` / `503` / timeout handling in chat
+- **Batch:** D (`Fixed`)
+- **What changed:**
+  - Added typed provider error classification & unwrapping in `src/agent/errors.ts` (`PROVIDER_RATE_LIMITED`, `PROVIDER_OVERLOADED`, `PROVIDER_TIMEOUT`, `PROVIDER_UNKNOWN`), walking AI SDK `RetryError.lastError` / `errors[]` / `cause` chains safely without exposing error bodies, stack traces, or secrets.
+  - Plain-English user-facing copy matching existing UI tone; typed JSON SSE error payload `{ code, message, retryable, toolsExecuted }` with backward-compatible parsing in `ChatPanel.tsx`.
+  - Set SDK `maxRetries: 0` in `src/agent/run-agent.ts` and added **at most 1 controlled server-side retry** for `5xx` (`PROVIDER_OVERLOADED`) only before any chunk or tool call (`elapsed < 10_000ms`, abortable, never on `429`, never after any tool executed).
+  - Separated `timeoutSignal.aborted` (`outcome: "error"`, `PROVIDER_TIMEOUT`) from user-clicked Stop (`outcome: "aborted"`, `ABORTED_ASSISTANT_NOTE`).
+  - Defined `toolsExecuted` as **mutating tools only** (`createTask`, `updateTask`, `completeTask`, `deleteTask`, `bulkCreateTasks`, `bulkUpdateTasks`, `bulkDeleteTasks`, `cancelPendingAction`). Case (c) writes an honest note listing what actually completed (or that a confirmation card was created and no task was deleted), hides blind Retry in UI, and preserves `toolCallLogs` via recorder fallback. Read-only-only errors keep Retry enabled and never mention actions that did not run.
+  - For `PROVIDER_RATE_LIMITED`, Retry is disabled for `15s` with a visible countdown (`Retry (15s)` → `Retry`).
+- **Deferred (documented in `docs/TECHNICAL_DEPTH.md`):**
+  - Cleaner retry history replacement (dropping the trailing error assistant row via a `retry: true` flag); Retry currently uses existing `regenerate()`.
+  - Quota refund on provider failure via a `refunded_at` column on `chat_usage_events` (requires a production migration so per-minute counting still includes refunded events).
+  - Multi-provider fallback (e.g., Gemini → OpenAI/Anthropic on `503`).
+
+### `QA-17` — High — Agent mode / Switching conversations mid-stream drops prompt & response
+- **Batch:** Later (`Open`)
+- **Summary:** In Agent mode, sending a prompt and switching to another conversation (sidebar, mobile drawer, `New chat`) before the response arrives makes the prompt disappear and the response never shows.
 
 ### Ignored / Notable Items
 - **Brand wordmark spelling (`Ignored`):** Header and page title show **`AgentDest`** (note whether intentional or a typo for `AgentDesk`).

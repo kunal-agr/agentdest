@@ -101,18 +101,18 @@ export const POST = handleRoute(async (request, { requestId }) => {
       },
     });
   } catch (error) {
+    const message = handleModelError(error, requestId);
     await conversationService.appendAssistantMessage(
       userId,
       conversation.id,
       [
         {
           type: "text",
-          text: "Sorry, I couldn't finish responding because of an error. Please try again.",
+          text: message,
         },
       ],
       { id: assistantMessageId },
     );
-    const message = handleModelError(error, requestId);
     throw new ModelUnavailableError(message);
   }
 });

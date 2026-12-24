@@ -44,6 +44,9 @@ import { useSubmitGuard } from "@/lib/use-submit-guard";
 
 export const DAILY_LIMIT_MESSAGE =
   "You've reached your daily AI limit. You can keep managing tasks in Classic mode, or try again after your limit resets.";
+export const RATE_LIMIT_RETRY_COOLDOWN_SECONDS = 15;
+export const MUTATING_TOOL_ERROR_HINT =
+  "Some task changes may have already completed. Please check Classic mode before sending again to avoid duplicates.";
 
 const MUTATING_TOOL_NAMES = new Set([
   "createTask",
@@ -64,6 +67,8 @@ interface ParsedApiError {
   message: string;
   reason?: string;
   resetAt?: string;
+  retryable?: boolean;
+  toolsExecuted?: boolean;
 }
 
 interface DailyCapState {
@@ -80,12 +85,30 @@ function parseChatError(error: Error): ParsedApiError {
   }
   try {
     const parsed = JSON.parse(raw) as {
+      code?: unknown;
+      message?: unknown;
+      retryable?: unknown;
+      toolsExecuted?: unknown;
       error?: {
         code?: unknown;
         message?: unknown;
         details?: { reason?: unknown; resetAt?: unknown };
       };
     };
+    // Typed SSE stream error shape emitted by runAgentStream
+    if (typeof parsed.code === "string" && typeof parsed.message === "string") {
+      return {
+        code: parsed.code,
+        message:
+          parsed.message.trim().length > 0
+            ? parsed.message
+            : "Something went wrong while sending your message. Please try again.",
+        retryable: typeof parsed.retryable === "boolean" ? parsed.retryable : undefined,
+        toolsExecuted:
+          typeof parsed.toolsExecuted === "boolean" ? parsed.toolsExecuted : undefined,
+      };
+    }
+    // Standard API JSON error envelope { error: { code, message, details } }
     const code = typeof parsed.error?.code === "string" ? parsed.error.code : undefined;
     const message =
       typeof parsed.error?.message === "string" && parsed.error.message.trim().length > 0
@@ -284,6 +307,7 @@ function ConversationChat({
   );
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
+  const [retryCooldown, setRetryCooldown] = useState(0);
   const pendingFollowUpRef = useRef(false);
   const lastSubmittedTextRef = useRef<string | null>(null);
   const clearErrorRef = useRef<() => void>(() => {});
@@ -314,6 +338,9 @@ function ConversationChat({
         return;
       }
       lastSubmittedTextRef.current = null;
+      if (parsed.code === "PROVIDER_RATE_LIMITED") {
+        setRetryCooldown(RATE_LIMIT_RETRY_COOLDOWN_SECONDS);
+      }
       if (parsed.code === "RATE_LIMITED" && parsed.reason === "DAILY_CAP") {
         onDailyCapReached({
           message: DAILY_LIMIT_MESSAGE,
@@ -326,6 +353,15 @@ function ConversationChat({
   useEffect(() => {
     clearErrorRef.current = clearError;
   }, [clearError]);
+
+  const hasRetryCooldown = retryCooldown > 0;
+  useEffect(() => {
+    if (!hasRetryCooldown) return;
+    const timer = window.setInterval(() => {
+      setRetryCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasRetryCooldown]);
 
   // Activate on mount/StrictMode remount; dispose transport and abort in-flight stream on unmount.
   useEffect(() => {
@@ -589,34 +625,58 @@ function ConversationChat({
       ) : visibleError ? (
         <div
           role="alert"
-          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-danger/40 bg-danger-bg px-3 py-2 text-xs text-ink"
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border px-3 py-2 text-xs text-ink ${
+            visibleError.code === "PROVIDER_RATE_LIMITED" ||
+            visibleError.code === "PROVIDER_OVERLOADED"
+              ? "border-warning/40 bg-warning-bg"
+              : "border-danger/40 bg-danger-bg"
+          }`}
         >
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-start gap-1.5">
             <AlertCircle
-              className="h-4 w-4 shrink-0 text-danger"
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                visibleError.code === "PROVIDER_RATE_LIMITED" ||
+                visibleError.code === "PROVIDER_OVERLOADED"
+                  ? "text-warning"
+                  : "text-danger"
+              }`}
               strokeWidth={1.8}
               aria-hidden="true"
             />
-            <span>{visibleError.message}</span>
+            <span className="space-y-1">
+              <span className="block">{visibleError.message}</span>
+              {visibleError.toolsExecuted ? (
+                <span className="block text-muted">{MUTATING_TOOL_ERROR_HINT}</span>
+              ) : null}
+            </span>
           </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              const shouldResendInput = Boolean(sendError && input.trim());
-              clearError();
-              setSendError(null);
-              if (shouldResendInput) {
-                void handleSubmit();
-              } else {
-                void regenerate();
-              }
-            }}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Retry
-          </Button>
+          {visibleError.toolsExecuted ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isSubmitting || retryCooldown > 0}
+              onClick={() => {
+                if (isSubmitting || retryCooldown > 0) return;
+                const shouldResendInput = Boolean(sendError && input.trim());
+                if (shouldResendInput) {
+                  clearError();
+                  setSendError(null);
+                  void handleSubmit();
+                  return;
+                }
+                void runSubmitGuard(async () => {
+                  clearError();
+                  setSendError(null);
+                  setRetryCooldown(0);
+                  await regenerate();
+                });
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {retryCooldown > 0 ? `Retry (${retryCooldown}s)` : "Retry"}
+            </Button>
+          )}
         </div>
       ) : null}
 

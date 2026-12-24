@@ -881,3 +881,345 @@ describe("Agent CLI guards and argument parsing", () => {
     expect(() => parseAgentCliArgs(["--user", "user-1"])).toThrow(/prompt/i);
   });
 });
+
+describe("Batch D (QA-16) runAgentStream error handling and retry rules", () => {
+  async function drainResponse(response: Response): Promise<string> {
+    return response.text();
+  }
+
+  function errorStream(error: Error) {
+    return simulateReadableStream({
+      chunks: [{ type: "error" as const, error }],
+    });
+  }
+
+  function textStream(text: string) {
+    return simulateReadableStream({
+      chunks: [
+        { type: "text-start" as const, id: "t-1" },
+        { type: "text-delta" as const, id: "t-1", delta: text },
+        { type: "text-end" as const, id: "t-1" },
+        {
+          type: "finish" as const,
+          finishReason: { unified: "stop" as const, raw: "stop" },
+          usage,
+        },
+      ],
+    });
+  }
+
+  it("retries once on 503 before first token and succeeds", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { stream: errorStream(Object.assign(new Error("high demand"), { statusCode: 503 })) };
+        }
+        return { stream: textStream("Recovered after 503.") };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+      model,
+      retryDelayMs: 0,
+      onFinish,
+    });
+
+    const body = await drainResponse(res);
+    expect(calls).toBe(2);
+    expect(body).toContain("Recovered after 503.");
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish.mock.calls[0]?.[0].outcome).toBe("completed");
+  });
+
+  function parseSseErrorPayload(sseText: string): {
+    code?: string;
+    message?: string;
+    retryable?: boolean;
+    toolsExecuted?: boolean;
+  } | null {
+    for (const line of sseText.split("\n")) {
+      if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+      const chunk = JSON.parse(line.slice(6)) as { type?: string; errorText?: string };
+      if (chunk.type === "error" && typeof chunk.errorText === "string") {
+        return JSON.parse(chunk.errorText) as {
+          code?: string;
+          message?: string;
+          retryable?: boolean;
+          toolsExecuted?: boolean;
+        };
+      }
+    }
+    return null;
+  }
+
+  it("retries once on 503 then emits typed PROVIDER_OVERLOADED error", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async () => {
+        calls += 1;
+        return { stream: errorStream(Object.assign(new Error("overloaded"), { statusCode: 503 })) };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+      model,
+      retryDelayMs: 0,
+      onFinish,
+    });
+
+    const body = await drainResponse(res);
+    expect(calls).toBe(2);
+    expect(parseSseErrorPayload(body)).toMatchObject({
+      code: "PROVIDER_OVERLOADED",
+      toolsExecuted: false,
+      retryable: true,
+    });
+    expect(onFinish.mock.calls[0]?.[0]).toMatchObject({
+      outcome: "error",
+      metadata: { errorCode: "PROVIDER_OVERLOADED" },
+    });
+  });
+
+  it("does NOT retry on 429 PROVIDER_RATE_LIMITED", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async () => {
+        calls += 1;
+        return { stream: errorStream(Object.assign(new Error("rate limited"), { statusCode: 429 })) };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }],
+      model,
+      retryDelayMs: 0,
+      onFinish,
+    });
+
+    const body = await drainResponse(res);
+    expect(calls).toBe(1);
+    expect(body).toContain("PROVIDER_RATE_LIMITED");
+    expect(onFinish.mock.calls[0]?.[0]).toMatchObject({
+      outcome: "error",
+      metadata: { errorCode: "PROVIDER_RATE_LIMITED" },
+    });
+  });
+
+  it("does NOT retry after a mutating tool ran, emits toolsExecuted:true and honest note", async () => {
+    const service = makeMockService();
+    service.create.mockResolvedValue(makeTaskDto({ title: "Buy milk" }));
+
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "tc-create",
+                  toolName: "createTask",
+                  input: JSON.stringify({ title: "Buy milk" }),
+                },
+                {
+                  type: "finish" as const,
+                  finishReason: { unified: "tool-calls" as const, raw: "tool_calls" },
+                  usage,
+                },
+              ],
+            }),
+          };
+        }
+        return { stream: errorStream(Object.assign(new Error("503 after create"), { statusCode: 503 })) };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "add buy milk" }] }],
+      model,
+      service: service as unknown as TaskService,
+      retryDelayMs: 0,
+      onFinish,
+    });
+
+    const body = await drainResponse(res);
+    expect(calls).toBe(2);
+    expect(service.create).toHaveBeenCalledTimes(1);
+    expect(parseSseErrorPayload(body)).toMatchObject({
+      code: "PROVIDER_OVERLOADED",
+      toolsExecuted: true,
+      retryable: false,
+    });
+
+    const finished = onFinish.mock.calls[0]?.[0];
+    expect(finished.outcome).toBe("error");
+    expect(finished.metadata.mutatingToolsExecuted).toBe(1);
+    expect(finished.toolCallLogs.length).toBeGreaterThanOrEqual(1);
+    const lastText = finished.parts.filter((p: { type: string }) => p.type === "text").pop();
+    expect(lastText?.text).toContain("createTask");
+    expect(lastText?.text).toContain("already completed");
+  });
+
+  it("sets toolsExecuted:false and retryable:true when only read-only tools ran before error", async () => {
+    const service = makeMockService();
+    service.list.mockResolvedValue([]);
+
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call" as const,
+                  toolCallId: "tc-list",
+                  toolName: "getAllTasks",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "finish" as const,
+                  finishReason: { unified: "tool-calls" as const, raw: "tool_calls" },
+                  usage,
+                },
+              ],
+            }),
+          };
+        }
+        return { stream: errorStream(Object.assign(new Error("503 after read"), { statusCode: 503 })) };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "list my tasks" }] }],
+      model,
+      service: service as unknown as TaskService,
+      retryDelayMs: 0,
+      onFinish,
+    });
+
+    const body = await drainResponse(res);
+    expect(calls).toBe(2);
+    expect(parseSseErrorPayload(body)).toMatchObject({
+      code: "PROVIDER_OVERLOADED",
+      toolsExecuted: false,
+      retryable: true,
+    });
+
+    const finished = onFinish.mock.calls[0]?.[0];
+    expect(finished.outcome).toBe("error");
+    expect(finished.metadata.mutatingToolsExecuted).toBeUndefined();
+    const lastText = finished.parts.filter((p: { type: string }) => p.type === "text").pop();
+    expect(lastText?.text).not.toContain("already completed");
+    expect(lastText?.text).not.toContain("getAllTasks");
+  });
+
+  it("classifies server timeout as outcome error / PROVIDER_TIMEOUT (not aborted)", async () => {
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async ({ abortSignal }) => {
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              const onAbort = () => {
+                controller.error(abortSignal?.reason ?? new DOMException("Timed out", "TimeoutError"));
+              };
+              if (abortSignal?.aborted) {
+                onAbort();
+              } else {
+                abortSignal?.addEventListener("abort", onAbort, { once: true });
+              }
+            },
+          }),
+        };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "slow prompt" }] }],
+      model,
+      timeoutMs: 25,
+      onFinish,
+    });
+
+    await drainResponse(res);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish.mock.calls[0]?.[0]).toMatchObject({
+      outcome: "error",
+      metadata: { errorCode: "PROVIDER_TIMEOUT" },
+    });
+  });
+
+  it("classifies user Stop abort as outcome aborted with ABORTED_ASSISTANT_NOTE", async () => {
+    const userController = new AbortController();
+    const model = new MockLanguageModelV4({
+      provider: "google",
+      modelId: "mock-gemini",
+      doStream: async ({ abortSignal }) => {
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              const onAbort = () => {
+                controller.error(abortSignal?.reason ?? new DOMException("Aborted", "AbortError"));
+              };
+              if (abortSignal?.aborted) {
+                onAbort();
+              } else {
+                abortSignal?.addEventListener("abort", onAbort, { once: true });
+              }
+            },
+          }),
+        };
+      },
+    });
+
+    const onFinish = vi.fn();
+    const res = await runAgentStream({
+      ...baseOptions,
+      messages: [{ role: "user", parts: [{ type: "text", text: "stop me" }] }],
+      model,
+      abortSignal: userController.signal,
+      timeoutMs: 5_000,
+      onFinish,
+    });
+
+    setTimeout(() => userController.abort(new DOMException("User stopped", "AbortError")), 20);
+    await drainResponse(res);
+
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    const finished = onFinish.mock.calls[0]?.[0];
+    expect(finished.outcome).toBe("aborted");
+    const lastText = finished.parts.filter((p: { type: string }) => p.type === "text").pop();
+    expect(lastText?.text).toBe("Response stopped before finishing.");
+  });
+});

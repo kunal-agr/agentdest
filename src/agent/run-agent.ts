@@ -14,11 +14,24 @@ import {
   type UIMessageChunk,
 } from "ai";
 import type { AgentContext } from "@/agent/context";
+import {
+  buildMutatingToolsErrorNote,
+  classifyProviderError,
+  FRIENDLY_OVERLOADED_ERROR,
+  FRIENDLY_PROVIDER_ERROR,
+  FRIENDLY_RATE_LIMIT_ERROR,
+  FRIENDLY_TIMEOUT_ERROR,
+  isConfirmationToolOutput,
+  isMutatingToolName,
+  serializeStreamError,
+  type ClassifiedProviderError,
+  type ExecutedMutatingTool,
+  type ProviderErrorCode,
+} from "@/agent/errors";
 import { buildSystemPrompt } from "@/agent/prompts";
 import { ToolCallRecorder } from "@/agent/recorder";
 import { buildTaskTools } from "@/agent/tools";
 import { getEnv } from "@/lib/env";
-import { ModelUnavailableError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import {
   sanitizeMessagePartsForModel,
@@ -31,52 +44,58 @@ import type {
   ToolCallLogEntryInput,
 } from "@/services/tool-call-log.service";
 
+export {
+  FRIENDLY_OVERLOADED_ERROR,
+  FRIENDLY_PROVIDER_ERROR,
+  FRIENDLY_RATE_LIMIT_ERROR,
+  FRIENDLY_TIMEOUT_ERROR,
+};
+export type { ProviderErrorCode };
+
 export const DEFAULT_CHAT_TIMEOUT_MS = 30_000;
+export const OVERLOAD_RETRY_DELAY_MS = 1_000;
+export const OVERLOAD_RETRY_MAX_ELAPSED_MS = 10_000;
 
-export const FRIENDLY_PROVIDER_ERROR =
-  "Sorry, I couldn't reach the AI service right now. Please try again in a moment.";
-export const FRIENDLY_TIMEOUT_ERROR = "The AI request timed out. Please try again.";
 export const ABORTED_ASSISTANT_NOTE = "Response stopped before finishing.";
-export const ERROR_ASSISTANT_NOTE =
-  "Sorry, I couldn't finish responding because of an error. Please try again.";
+export const ERROR_ASSISTANT_NOTE = FRIENDLY_PROVIDER_ERROR;
 
-function extractSafeStatusCode(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  if ("statusCode" in error && typeof error.statusCode === "number") {
-    return error.statusCode;
-  }
-  if ("status" in error && typeof error.status === "number") {
-    return error.status;
-  }
-  return undefined;
-}
-
-function isTimeoutError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return error.name === "TimeoutError" || error.name === "AbortError";
+function abortableSleep(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (ms <= 0) return Promise.resolve(!signal.aborted);
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**
  * Logs only safe error metadata (never provider error bodies, prompts, or API keys)
  * and returns a generic user-facing message (FR-AGENT-011, FR-SAFE-005).
  */
-export function handleModelError(error: unknown, requestId: string): string {
-  const statusCode = extractSafeStatusCode(error);
-  const errorName = error instanceof Error ? error.name : "UnknownError";
+export function handleModelError(
+  error: unknown,
+  requestId: string,
+  options?: { timedOut?: boolean; retryAttempted?: boolean; toolsExecuted?: boolean },
+): string {
+  const classified = classifyProviderError(error, { timedOut: options?.timedOut });
 
   logger.error("AI provider stream error", {
     requestId,
-    errorName,
-    ...(statusCode !== undefined ? { statusCode } : {}),
+    errorCode: classified.code,
+    errorName: classified.errorName,
+    ...(classified.statusCode !== undefined ? { statusCode: classified.statusCode } : {}),
+    ...(options?.retryAttempted !== undefined ? { retryAttempted: options.retryAttempted } : {}),
+    ...(options?.toolsExecuted !== undefined ? { toolsExecuted: options.toolsExecuted } : {}),
   });
 
-  if (error instanceof ModelUnavailableError) {
-    return error.message;
-  }
-  if (isTimeoutError(error)) {
-    return FRIENDLY_TIMEOUT_ERROR;
-  }
-  return FRIENDLY_PROVIDER_ERROR;
+  return classified.message;
 }
 
 type ToolOutcome = "ok" | "error" | "unknown";
@@ -167,6 +186,8 @@ export interface AgentRunOptions {
   confirmations?: ConfirmationService;
   /** Optional monotonic clock for deterministic recorder duration tests. */
   clockMs?: () => number;
+  /** Optional override for the 5xx overload retry delay (used by unit tests). */
+  retryDelayMs?: number;
   /** Called exactly once when runAgentStream ends (normal finish, abort, or error). */
   onFinish?: (event: AgentStreamFinishEvent) => Promise<void> | void;
 }
@@ -176,8 +197,10 @@ class AssistantPartsCollector {
   private readonly textIndexById = new Map<string, number>();
   private readonly toolIndexByCallId = new Map<string, number>();
   private readonly toolNameByCallId = new Map<string, string>();
+  private readonly executedMutatingTools: ExecutedMutatingTool[] = [];
   sawError = false;
   sawFinish = false;
+  emittedContent = false;
 
   record(chunk: UIMessageChunk): void {
     switch (chunk.type) {
@@ -188,6 +211,9 @@ class AssistantPartsCollector {
         break;
       }
       case "text-delta": {
+        if (chunk.delta.length > 0) {
+          this.emittedContent = true;
+        }
         const idx = this.textIndexById.get(chunk.id);
         if (idx === undefined) {
           const newIdx = this.parts.length;
@@ -204,6 +230,7 @@ class AssistantPartsCollector {
         break;
       }
       case "tool-input-available": {
+        this.emittedContent = true;
         this.toolNameByCallId.set(chunk.toolCallId, chunk.toolName);
         const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
         const part: Record<string, unknown> = {
@@ -222,8 +249,20 @@ class AssistantPartsCollector {
         break;
       }
       case "tool-output-available": {
+        this.emittedContent = true;
         const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
         const toolName = this.toolNameByCallId.get(chunk.toolCallId) ?? "unknown";
+        if (
+          isMutatingToolName(toolName) &&
+          typeof chunk.output === "object" &&
+          chunk.output !== null &&
+          (chunk.output as { ok?: unknown }).ok === true
+        ) {
+          this.executedMutatingTools.push({
+            toolName,
+            confirmationRequired: isConfirmationToolOutput(toolName, chunk.output),
+          });
+        }
         if (existingIdx !== undefined) {
           const existing = this.parts[existingIdx]!;
           this.parts[existingIdx] = {
@@ -245,6 +284,7 @@ class AssistantPartsCollector {
         break;
       }
       case "tool-output-error": {
+        this.emittedContent = true;
         const existingIdx = this.toolIndexByCallId.get(chunk.toolCallId);
         const toolName = this.toolNameByCallId.get(chunk.toolCallId) ?? "unknown";
         if (existingIdx !== undefined) {
@@ -280,17 +320,30 @@ class AssistantPartsCollector {
     }
   }
 
+  getExecutedMutatingTools(): ReadonlyArray<ExecutedMutatingTool> {
+    return this.executedMutatingTools;
+  }
+
+  hasExecutedMutatingTool(): boolean {
+    return this.executedMutatingTools.length > 0;
+  }
+
   appendTextNote(text: string): void {
     this.parts.push({ type: "text", text });
   }
 
-  buildFinalParts(outcome: AgentStreamOutcome): unknown[] {
+  buildFinalParts(outcome: AgentStreamOutcome, errorMessage?: string): unknown[] {
     const clean = sanitizeMessagePartsForModel("assistant", this.parts);
     if (outcome === "aborted") {
       return [...clean, { type: "text", text: ABORTED_ASSISTANT_NOTE }];
     }
     if (outcome === "error") {
-      return [...clean, { type: "text", text: ERROR_ASSISTANT_NOTE }];
+      const baseMessage = errorMessage ?? ERROR_ASSISTANT_NOTE;
+      const note =
+        this.executedMutatingTools.length > 0
+          ? buildMutatingToolsErrorNote(baseMessage, this.executedMutatingTools)
+          : baseMessage;
+      return [...clean, { type: "text", text: note }];
     }
     return clean;
   }
@@ -387,44 +440,61 @@ async function prepareAgentRun(options: AgentRunOptions) {
     maxOutputTokens,
     maxSteps,
     abortSignal: combinedSignal,
+    timeoutSignal,
   };
 }
 
 /**
  * Runs a bounded streaming agent loop with server-bound task tools (FR-AGENT-003 to 007).
+ * Uses `maxRetries: 0` on the SDK so we strictly control retries:
+ * at most one delayed retry on 5xx overload ONLY before any chunk or tool call.
  */
 export async function runAgentStream(options: AgentRunOptions): Promise<Response> {
   const prepared = await prepareAgentRun(options);
   const nowFn = options.clockMs ?? (() => performance.now());
   const runStartedAt = nowFn();
-
-  const result = streamText({
-    model: options.model,
-    instructions: prepared.instructions,
-    messages: prepared.modelMessages,
-    tools: prepared.tools,
-    stopWhen: isStepCount(prepared.maxSteps),
-    maxOutputTokens: prepared.maxOutputTokens,
-    maxRetries: 1,
-    abortSignal: prepared.abortSignal,
-    // Suppress AI SDK's default console.error dump so raw provider bodies/keys never reach logs.
-    // Sanitized logging happens once in toUIMessageStream's onError below.
-    onError: () => {},
-  });
-
-  const baseUiStream = toUIMessageStream({
-    stream: result.stream,
-    onError: (error) => handleModelError(error, options.requestId),
-  });
+  const retryDelayMs = options.retryDelayMs ?? OVERLOAD_RETRY_DELAY_MS;
 
   const collector = new AssistantPartsCollector();
   let finishCalled = false;
+  let retryAttempted = false;
+  let lastError: ClassifiedProviderError | null = null;
+  let activeResult: {
+    readonly steps: PromiseLike<ReadonlyArray<StepResult<ToolSet>>>;
+    readonly totalUsage: PromiseLike<LanguageModelUsage>;
+  } | null = null;
+
+  const startAttempt = () =>
+    streamText({
+      model: options.model,
+      instructions: prepared.instructions,
+      messages: prepared.modelMessages,
+      tools: prepared.tools,
+      stopWhen: isStepCount(prepared.maxSteps),
+      maxOutputTokens: prepared.maxOutputTokens,
+      maxRetries: 0,
+      abortSignal: prepared.abortSignal,
+      // Suppress AI SDK's default console.error dump so raw provider bodies/keys never reach logs.
+      onError: () => {},
+    });
 
   const invokeFinishOnce = async (outcome: AgentStreamOutcome) => {
     if (finishCalled) return;
     finishCalled = true;
 
-    const parts = collector.buildFinalParts(outcome);
+    const mutatingCount = collector.getExecutedMutatingTools().length;
+    const errorMessage =
+      outcome === "error"
+        ? (lastError?.message ??
+          (prepared.timeoutSignal.aborted ? FRIENDLY_TIMEOUT_ERROR : ERROR_ASSISTANT_NOTE))
+        : undefined;
+    const errorCode =
+      outcome === "error"
+        ? (lastError?.code ??
+          (prepared.timeoutSignal.aborted ? "PROVIDER_TIMEOUT" : "PROVIDER_UNKNOWN"))
+        : undefined;
+
+    const parts = collector.buildFinalParts(outcome, errorMessage);
     const durationMs = Math.max(0, Math.round(nowFn() - runStartedAt));
 
     let toolCallLogs: ToolCallLogEntryInput[] = [];
@@ -432,20 +502,27 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
     let stoppedByStepLimit = false;
     let usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
-    try {
-      const steps = await result.steps;
-      stepCount = steps.length;
-      stoppedByStepLimit = isStoppedByStepLimit(steps, prepared.maxSteps);
-      toolCallLogs = prepared.recorder.buildLogEntries(steps);
-    } catch {
-      // Stream aborted or errored before steps settled; keep empty/partial summary.
+    if (activeResult) {
+      try {
+        const steps = await activeResult.steps;
+        stepCount = steps.length;
+        stoppedByStepLimit = isStoppedByStepLimit(steps, prepared.maxSteps);
+        toolCallLogs = prepared.recorder.buildLogEntries(steps);
+      } catch {
+        // Stream aborted or errored before steps settled; fall back to recorder entries.
+        toolCallLogs = prepared.recorder.getFallbackLogEntries();
+      }
+
+      try {
+        const rawUsage = await activeResult.totalUsage;
+        usage = normalizeUsage(rawUsage);
+      } catch {
+        // Usage unavailable on aborted/errored streams.
+      }
     }
 
-    try {
-      const rawUsage = await result.totalUsage;
-      usage = normalizeUsage(rawUsage);
-    } catch {
-      // Usage unavailable on aborted/errored streams.
+    if (toolCallLogs.length === 0 && prepared.recorder.hasAnyExecution()) {
+      toolCallLogs = prepared.recorder.getFallbackLogEntries();
     }
 
     const metadata: MessageRunMetadata = {
@@ -456,6 +533,8 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
       stoppedByStepLimit,
       historyMessagesSent: prepared.historyMessagesSent,
       durationMs,
+      ...(errorCode ? { errorCode } : {}),
+      ...(mutatingCount > 0 ? { mutatingToolsExecuted: mutatingCount } : {}),
     };
 
     logRunSummary({
@@ -486,47 +565,176 @@ export async function runAgentStream(options: AgentRunOptions): Promise<Response
     execute: async ({ writer }) => {
       let caughtError = false;
       try {
-        for await (const chunk of baseUiStream) {
-          if (chunk.type === "finish") {
-            try {
-              const steps = await result.steps;
-              if (isStoppedByStepLimit(steps, prepared.maxSteps)) {
-                const limitMessage = buildStepLimitMessage(prepared.maxSteps, steps);
-                const limitTextId = "step-limit-notice";
-                const startChunk: UIMessageChunk = { type: "text-start", id: limitTextId };
-                const deltaChunk: UIMessageChunk = {
-                  type: "text-delta",
-                  id: limitTextId,
-                  delta: `\n\n${limitMessage}`,
-                };
-                const endChunk: UIMessageChunk = { type: "text-end", id: limitTextId };
-                collector.record(startChunk);
-                collector.record(deltaChunk);
-                collector.record(endChunk);
-                writer.write(startChunk);
-                writer.write(deltaChunk);
-                writer.write(endChunk);
+        for (let attempt = 0; attempt <= 1; attempt += 1) {
+          const result = startAttempt();
+          activeResult = result;
+          let attemptError: ClassifiedProviderError | null = null;
+
+          const baseUiStream = toUIMessageStream({
+            stream: result.stream,
+            onError: (error) => {
+              attemptError = classifyProviderError(error, {
+                timedOut: prepared.timeoutSignal.aborted,
+              });
+              return attemptError.message;
+            },
+          });
+
+          for await (const chunk of baseUiStream) {
+            if (chunk.type === "error") {
+              const classified =
+                attemptError ??
+                classifyProviderError(undefined, { timedOut: prepared.timeoutSignal.aborted });
+
+              const elapsedMs = nowFn() - runStartedAt;
+              const canRetryOverload =
+                attempt === 0 &&
+                classified.code === "PROVIDER_OVERLOADED" &&
+                !collector.emittedContent &&
+                !prepared.recorder.hasAnyExecution() &&
+                !prepared.timeoutSignal.aborted &&
+                !options.abortSignal?.aborted &&
+                elapsedMs < OVERLOAD_RETRY_MAX_ELAPSED_MS;
+
+              if (canRetryOverload) {
+                retryAttempted = true;
+                logger.info("Retrying overloaded AI provider request", {
+                  requestId: options.requestId,
+                  errorCode: classified.code,
+                  statusCode: classified.statusCode,
+                  attempt: attempt + 1,
+                });
+                const slept = await abortableSleep(retryDelayMs, prepared.abortSignal);
+                if (slept) {
+                  // Break inner stream loop and retry on attempt = 1.
+                  attemptError = null;
+                  break;
+                }
               }
-            } catch {
-              // Stream already errored and emitted a sanitized error chunk.
+
+              // Distinguish user-initiated Stop (abortSignal) from server timeout (timeoutSignal).
+              if (options.abortSignal?.aborted && !prepared.timeoutSignal.aborted) {
+                return;
+              }
+
+              const toolsExecuted = collector.hasExecutedMutatingTool();
+              const finalClassified = prepared.timeoutSignal.aborted
+                ? classifyProviderError(undefined, { timedOut: true })
+                : classified;
+              lastError = finalClassified;
+
+              logger.error("AI provider stream error", {
+                requestId: options.requestId,
+                errorCode: finalClassified.code,
+                errorName: finalClassified.errorName,
+                ...(finalClassified.statusCode !== undefined
+                  ? { statusCode: finalClassified.statusCode }
+                  : {}),
+                retryAttempted,
+                toolsExecuted,
+              });
+
+              const errorChunk: UIMessageChunk = {
+                type: "error",
+                errorText: serializeStreamError({
+                  code: finalClassified.code,
+                  message: finalClassified.message,
+                  retryable: !toolsExecuted && finalClassified.retryable,
+                  toolsExecuted,
+                }),
+              };
+              collector.record(errorChunk);
+              writer.write(errorChunk);
+              return;
             }
+
+            if (chunk.type === "finish") {
+              try {
+                const steps = await result.steps;
+                if (isStoppedByStepLimit(steps, prepared.maxSteps)) {
+                  const limitMessage = buildStepLimitMessage(prepared.maxSteps, steps);
+                  const limitTextId = "step-limit-notice";
+                  const startChunk: UIMessageChunk = { type: "text-start", id: limitTextId };
+                  const deltaChunk: UIMessageChunk = {
+                    type: "text-delta",
+                    id: limitTextId,
+                    delta: `\n\n${limitMessage}`,
+                  };
+                  const endChunk: UIMessageChunk = { type: "text-end", id: limitTextId };
+                  collector.record(startChunk);
+                  collector.record(deltaChunk);
+                  collector.record(endChunk);
+                  writer.write(startChunk);
+                  writer.write(deltaChunk);
+                  writer.write(endChunk);
+                }
+              } catch {
+                // Stream already errored and emitted a sanitized error chunk.
+              }
+            }
+
+            collector.record(chunk);
+            writer.write(chunk);
           }
-          collector.record(chunk);
-          writer.write(chunk);
+
+          // If we completed attempt 0 or 1 without needing another retry, stop looping.
+          if (collector.sawFinish || !retryAttempted || attempt === 1) {
+            break;
+          }
+          if (options.abortSignal?.aborted || prepared.timeoutSignal.aborted) {
+            break;
+          }
         }
       } catch (error) {
         caughtError = true;
-        throw error;
+        if (!prepared.timeoutSignal.aborted && options.abortSignal?.aborted) {
+          return;
+        }
+        lastError = classifyProviderError(error, { timedOut: prepared.timeoutSignal.aborted });
+        const toolsExecuted = collector.hasExecutedMutatingTool();
+        logger.error("AI provider stream error", {
+          requestId: options.requestId,
+          errorCode: lastError.code,
+          errorName: lastError.errorName,
+          ...(lastError.statusCode !== undefined ? { statusCode: lastError.statusCode } : {}),
+          retryAttempted,
+          toolsExecuted,
+        });
+        const errorChunk: UIMessageChunk = {
+          type: "error",
+          errorText: serializeStreamError({
+            code: lastError.code,
+            message: lastError.message,
+            retryable: !toolsExecuted && lastError.retryable,
+            toolsExecuted,
+          }),
+        };
+        collector.record(errorChunk);
+        writer.write(errorChunk);
       } finally {
-        const outcome: AgentStreamOutcome = collector.sawError || caughtError
-          ? "error"
-          : options.abortSignal?.aborted || !collector.sawFinish
-            ? "aborted"
-            : "completed";
+        const timedOut = prepared.timeoutSignal.aborted;
+        const userAborted = Boolean(options.abortSignal?.aborted) && !timedOut;
+        const outcome: AgentStreamOutcome =
+          timedOut || collector.sawError || caughtError
+            ? "error"
+            : userAborted || !collector.sawFinish
+              ? "aborted"
+              : "completed";
+        if (outcome === "error" && timedOut && !lastError) {
+          lastError = classifyProviderError(undefined, { timedOut: true });
+        }
         await invokeFinishOnce(outcome);
       }
     },
-    onError: (error) => handleModelError(error, options.requestId),
+    onError: (error) => {
+      const classified = classifyProviderError(error, { timedOut: prepared.timeoutSignal.aborted });
+      return serializeStreamError({
+        code: classified.code,
+        message: classified.message,
+        retryable: !collector.hasExecutedMutatingTool() && classified.retryable,
+        toolsExecuted: collector.hasExecutedMutatingTool(),
+      });
+    },
   });
 
   const headers: Record<string, string> = {

@@ -4,7 +4,7 @@ import type { AgentContext } from "@/agent/context";
 import type { ToolResult } from "@/agent/result";
 import { buildTaskTools } from "@/agent/tools";
 import { assertNotDevDatabase, closeDbPool, getDb } from "@/db/client";
-import { tasks } from "@/db/schema";
+import { pendingActions, tasks } from "@/db/schema";
 import { taskService } from "@/services/task.service";
 
 const USER_A = "tool-int-user-a";
@@ -37,6 +37,8 @@ beforeEach(async () => {
   }
   assertNotDevDatabase(url, "agent tools integration test cleanup");
   const db = getDb();
+  await db.delete(pendingActions).where(eq(pendingActions.userId, USER_A));
+  await db.delete(pendingActions).where(eq(pendingActions.userId, USER_B));
   await db.delete(tasks).where(eq(tasks.userId, USER_A));
   await db.delete(tasks).where(eq(tasks.userId, USER_B));
 });

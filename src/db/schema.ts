@@ -125,6 +125,8 @@ export interface MessageRunMetadata {
   stoppedByStepLimit: boolean;
   historyMessagesSent: number;
   durationMs: number;
+  errorCode?: string;
+  mutatingToolsExecuted?: number;
 }
 
 export const messages = pgTable(
