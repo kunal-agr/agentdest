@@ -5,10 +5,24 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 6b (complete); QA Batch A fixed
-- **Next step:** Run the 2 new eval cases (`followup-already-cancelled`, `non-task-remember-word`) or full `npm run eval` manually, then fix **QA Batch B** from `docs/QA_REPORT.md` (`QA-02`, `QA-03`, `QA-06`, `QA-09`, `QA-13 (UI)`) or begin **Phase 7 (Voice)** — start a new session with `hello boss` and show the plan before writing code.
+- **Current phase:** 6b (complete); QA Batches A, B & C fixed
+- **Next step:** Run the 2 new eval cases (`followup-already-cancelled`, `non-task-remember-word`) or full `npm run eval` manually, or address remaining **Later** QA items (`QA-13` non-UI, `QA-14`, `QA-15`, `QA-16`) / begin **Phase 7 (Voice)** — start a new session with `hello boss` and show the plan before writing code.
 
 ## What happened
+
+- Completed **QA Batch B (mobile UI at `360px`)** and **QA Batch C (small fixes)** (`QA-02`, `QA-03`, `QA-06`, `QA-09`, `QA-13 (UI)`, `QA-10`, `QA-11`, `QA-12` marked `Fixed` in `docs/QA_REPORT.md`; no `.env*` files read):
+  - **Batch B:**
+    - `QA-02`: Compact mobile header — icon-only brand mark `<sm`, single cycling `44×44px` `ThemeToggle` button on `<sm` (keeps 3-button switcher on `≥sm`), tightened `AppHeader` gaps, and `min-w-0 whitespace-nowrap` segments in `ModeToggle`.
+    - `QA-03`: Bounded `Dialog` (`max-h-[calc(100dvh-1rem)]`, `overflow-hidden`, optional `padded={false}`) and refactored `TaskFormDialog` to sticky header + internally scrolling form body + sticky `Cancel`/`Create task` footer with `min-w-0 max-w-full` inputs so `360×400` never clips or pushes actions off-screen.
+    - `QA-06`: Increased mobile touch targets to `44px` (`h-11`/`w-11` or `min-h-11` on `<sm`) across `ThemeToggle`, `AccountMenu`, `TaskItem` (checkbox/Edit/Delete), and `TaskFilters` chips; `ModeToggle` buttons keep `34px` visual height inside `44px` track with `before:-inset-y-1.5` expanding the tap target to `46px` on mobile.
+    - `QA-09`: Added `.no-scrollbar` utility in `src/app/globals.css` and wrapped the `TaskFilters` chip strip in a `relative` container with a subtle mobile right-edge gradient fade while preserving horizontal scroll.
+    - `QA-13 (UI)`: Wrapped `ToolCallCard` header row so `"Delete task"` never truncates at `360px`, added `pr-2.5 sm:pr-3` right-edge gutter to `ChatPanel` `role="log"`, and cleared stale `aria-live` status announcements in `TaskWorkspace` after `5s` and immediately when switching away from Classic mode (`WorkspaceShell` passes `isVisible`).
+  - **Batch C:**
+    - `QA-10`: Added Night Shift lime-on-near-black `src/app/icon.svg` (eliminates `/favicon.ico` `404`).
+    - `QA-11`: Added `300ms` search debounce (instant clear on empty string) and `AbortController` cancellation of superseded fetches in `TaskWorkspace` and `fetchTasks(url, signal?)` in `src/lib/tasks-api.ts`.
+    - `QA-12`: Tracked `previousStatusRef` in `TaskFilters` so clicking `Any date` after `Overdue` auto-switched status to `pending` restores the prior status; explicit status chip clicks clear the saved target.
+  - Added 4 unit tests in `tests/unit/task-components.test.tsx` (`ThemeToggle` cycle order `system → dark → light → system`, touch target classes, `QA-12` status restore, `QA-11` debounce + abort).
+  - Verified in Chrome at `360×800` (Light & Dark), `390×844` (Dark), `360×400` (DOM geometry), and `800×360` (Dark); verified `npm run lint`, `npm run typecheck`, `npm run test` (`174/174` across 19 files), and `npm run build` (`○ /icon.svg` static). `npm run test:integration` passed `39/40` on `todoagent_test` (1 unrelated pre-existing timing flake in `tests/integration/chat-concurrency.test.ts`: `[200, 200]` instead of `[200, 409]`).
 
 - Completed **QA Batch A (duplicate submits & confirmation honesty)** (`QA-01`, `QA-04`, `QA-05`, `QA-07`, `QA-08` marked `Fixed` in `docs/QA_REPORT.md`; no `.env*` files read; no destructive DB commands on `todoagent_dev`):
   - Added shared synchronous ref-based `useSubmitGuard` hook in `src/lib/use-submit-guard.ts` (releases in `finally`, StrictMode safe) and wired into `src/components/chat/ChatPanel.tsx` (`QA-01`), `src/components/tasks/QuickAddForm.tsx` (`QA-04`), and `src/components/tasks/DeleteConfirmDialog.tsx` (`QA-07`). `ChatPanel` restores typed text via `lastSubmittedTextRef` and releases the guard on `409 CONFLICT`.

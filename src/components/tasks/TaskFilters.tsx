@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { ArrowUpDown, Search, X } from "lucide-react";
 import type {
   DueDateFilter,
@@ -41,7 +42,7 @@ const SORT_OPTIONS: Array<{ value: TaskSortField; label: string }> = [
 ];
 
 function chipClass(selected: boolean): string {
-  return `inline-flex h-8 shrink-0 cursor-pointer items-center rounded-sm border px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[var(--ease-ui)] ${
+  return `inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-sm border px-3 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[var(--ease-ui)] sm:h-8 sm:min-h-0 sm:px-2.5 ${
     selected
       ? "border-lime/60 bg-[color-mix(in_srgb,var(--primary)_16%,var(--surface))] text-ink"
       : "border-line bg-subtle text-muted hover:border-line-strong hover:bg-raised hover:text-ink"
@@ -49,9 +50,35 @@ function chipClass(selected: boolean): string {
 }
 
 export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
+  const previousStatusRef = useRef<TaskStatus | null>(null);
+
   function handleSortChange(sortBy: TaskSortField) {
     const defaultOrder = sortBy === "dueDate" ? "asc" : "desc";
     onChange({ ...filters, sortBy, sortOrder: defaultOrder });
+  }
+
+  function handleStatusClick(status: TaskStatus) {
+    previousStatusRef.current = null;
+    onChange({ ...filters, status });
+  }
+
+  function handleDueDateClick(dueDate: DueDateFilter) {
+    if (dueDate === "overdue") {
+      if (filters.status !== "pending") {
+        previousStatusRef.current = filters.status;
+      }
+      onChange({ ...filters, dueDate, status: "pending" });
+      return;
+    }
+
+    if (dueDate === "all") {
+      const restoredStatus = previousStatusRef.current ?? filters.status;
+      previousStatusRef.current = null;
+      onChange({ ...filters, dueDate, status: restoredStatus });
+      return;
+    }
+
+    onChange({ ...filters, dueDate });
   }
 
   return (
@@ -79,7 +106,7 @@ export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
               type="button"
               aria-label="Clear search"
               onClick={() => onChange({ ...filters, q: "" })}
-              className="absolute top-1/2 right-1 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-subtle hover:text-ink"
+              className="absolute top-1/2 right-0.5 inline-flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-subtle hover:text-ink sm:right-1 sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -106,7 +133,8 @@ export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="relative">
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pr-8 pb-0.5 sm:pr-0">
         <div role="group" aria-label="Status filters" className="flex shrink-0 items-center gap-1.5">
           {STATUS_OPTIONS.map((option) => {
             const active = filters.status === option.value;
@@ -115,7 +143,7 @@ export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
                 key={option.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onChange({ ...filters, status: option.value })}
+                onClick={() => handleStatusClick(option.value)}
                 className={chipClass(active)}
               >
                 {option.label}
@@ -161,13 +189,7 @@ export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
                 key={option.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    dueDate: option.value,
-                    status: option.value === "overdue" ? "pending" : filters.status,
-                  })
-                }
+                onClick={() => handleDueDateClick(option.value)}
                 className={chipClass(active)}
               >
                 {option.label}
@@ -175,6 +197,11 @@ export function TaskFilters({ filters, onChange }: TaskFiltersProps) {
             );
           })}
         </div>
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-app via-app/80 to-transparent sm:hidden"
+        />
       </div>
     </div>
   );

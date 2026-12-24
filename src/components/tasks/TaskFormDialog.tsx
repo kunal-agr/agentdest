@@ -129,8 +129,9 @@ export function TaskFormDialog({
       initialFocusRef={titleInputRef}
       maxWidthClass="sm:max-w-[520px]"
       closeOnBackdropClick={!submitting}
+      padded={false}
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-3 sm:border-b-0 sm:px-6 sm:pt-6 sm:pb-0">
         <h2 id="task-form-dialog-title" className="font-display text-lg font-semibold text-ink">
           {isEdit ? "Edit task" : "Create task"}
         </h2>
@@ -139,118 +140,120 @@ export function TaskFormDialog({
           aria-label="Close dialog"
           disabled={submitting}
           onClick={onClose}
-          className="inline-flex h-10 w-10 -mt-2 -mr-2 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-subtle hover:text-ink disabled:cursor-not-allowed disabled:text-faint"
+          className="inline-flex h-11 w-11 -mt-2 -mr-2 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-subtle hover:text-ink disabled:cursor-not-allowed disabled:text-faint sm:h-10 sm:w-10"
         >
           <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-        {formError ? (
-          <div
-            role="alert"
-            className="rounded-sm border border-danger/40 bg-danger-bg px-3 py-2 text-xs font-medium text-ink"
-          >
-            {formError}
-          </div>
-        ) : null}
-
-        <div className="space-y-1.5">
-          <label htmlFor="task-title-field" className="block text-xs font-medium text-ink">
-            Title <span className="text-danger">*</span>
-          </label>
-          <input
-            ref={titleInputRef}
-            id="task-title-field"
-            type="text"
-            value={title}
-            maxLength={200}
-            disabled={submitting}
-            aria-invalid={titleError ? "true" : undefined}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              if (titleError) setTitleError(null);
-            }}
-            placeholder="e.g. Send the revised proposal to Maya"
-            className="h-11 w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink placeholder:text-faint hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
-          />
-          {titleError ? <p className="text-xs font-medium text-danger">{titleError}</p> : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor="task-description-field" className="block text-xs font-medium text-ink">
-            Description
-          </label>
-          <textarea
-            id="task-description-field"
-            value={description}
-            maxLength={2000}
-            rows={3}
-            disabled={submitting}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Optional notes or context"
-            className="w-full rounded-sm border border-line bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-faint hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="task-due-field" className="block text-xs font-medium text-ink">
-              Due date &amp; time
-            </label>
-            <input
-              id="task-due-field"
-              type="datetime-local"
-              value={dueLocal}
-              disabled={submitting}
-              aria-invalid={dueError ? "true" : undefined}
-              onChange={(event) => {
-                setDueLocal(event.target.value);
-                if (dueError) setDueError(null);
-              }}
-              className="h-11 w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
-            />
-            <p className="text-[11px] text-muted">Timezone: {timeZone}</p>
-            {dueError ? <p className="text-xs font-medium text-danger">{dueError}</p> : null}
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="task-priority-field" className="block text-xs font-medium text-ink">
-              Priority
-            </label>
-            <select
-              id="task-priority-field"
-              value={priority}
-              disabled={submitting}
-              onChange={(event) => setPriority(event.target.value as TaskPriority)}
-              className="h-11 w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden" noValidate>
+        <div className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-6">
+          {formError ? (
+            <div
+              role="alert"
+              className="rounded-sm border border-danger/40 bg-danger-bg px-3 py-2 text-xs font-medium text-ink"
             >
-              {PRIORITIES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              {formError}
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <label htmlFor="task-title-field" className="block text-xs font-medium text-ink">
+              Title <span className="text-danger">*</span>
+            </label>
+            <input
+              ref={titleInputRef}
+              id="task-title-field"
+              type="text"
+              value={title}
+              maxLength={200}
+              disabled={submitting}
+              aria-invalid={titleError ? "true" : undefined}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                if (titleError) setTitleError(null);
+              }}
+              placeholder="e.g. Send the revised proposal to Maya"
+              className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink placeholder:text-faint hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+            />
+            {titleError ? <p className="text-xs font-medium text-danger">{titleError}</p> : null}
           </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="task-description-field" className="block text-xs font-medium text-ink">
+              Description
+            </label>
+            <textarea
+              id="task-description-field"
+              value={description}
+              maxLength={2000}
+              rows={3}
+              disabled={submitting}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Optional notes or context"
+              className="w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-faint hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor="task-due-field" className="block text-xs font-medium text-ink">
+                Due date &amp; time
+              </label>
+              <input
+                id="task-due-field"
+                type="datetime-local"
+                value={dueLocal}
+                disabled={submitting}
+                aria-invalid={dueError ? "true" : undefined}
+                onChange={(event) => {
+                  setDueLocal(event.target.value);
+                  if (dueError) setDueError(null);
+                }}
+                className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+              />
+              <p className="text-[11px] text-muted">Timezone: {timeZone}</p>
+              {dueError ? <p className="text-xs font-medium text-danger">{dueError}</p> : null}
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor="task-priority-field" className="block text-xs font-medium text-ink">
+                Priority
+              </label>
+              <select
+                id="task-priority-field"
+                value={priority}
+                disabled={submitting}
+                onChange={(event) => setPriority(event.target.value as TaskPriority)}
+                className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+              >
+                {PRIORITIES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {isEdit ? (
+            <div className="flex items-center gap-2.5 pt-1">
+              <input
+                id="task-completed-field"
+                type="checkbox"
+                checked={completed}
+                disabled={submitting}
+                onChange={(event) => setCompleted(event.target.checked)}
+                className="h-[18px] w-[18px] rounded-[5px] accent-[var(--primary)]"
+              />
+              <label htmlFor="task-completed-field" className="text-sm text-ink">
+                Mark as completed
+              </label>
+            </div>
+          ) : null}
         </div>
 
-        {isEdit ? (
-          <div className="flex items-center gap-2.5 pt-1">
-            <input
-              id="task-completed-field"
-              type="checkbox"
-              checked={completed}
-              disabled={submitting}
-              onChange={(event) => setCompleted(event.target.checked)}
-              className="h-[18px] w-[18px] rounded-[5px] accent-[var(--primary)]"
-            />
-            <label htmlFor="task-completed-field" className="text-sm text-ink">
-              Mark as completed
-            </label>
-          </div>
-        ) : null}
-
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-raised px-4 py-3 sm:flex-row sm:justify-end sm:px-6 sm:py-4">
           <Button variant="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>

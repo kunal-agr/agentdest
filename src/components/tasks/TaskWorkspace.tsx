@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { AlertCircle, Plus, X } from "lucide-react";
 import { DeleteConfirmDialog } from "@/components/tasks/DeleteConfirmDialog";
@@ -27,10 +27,14 @@ import {
 
 export interface TaskWorkspaceProps {
   timeZone: string;
+  isVisible?: boolean;
 }
 
-export function TaskWorkspace({ timeZone }: TaskWorkspaceProps) {
+export const SEARCH_DEBOUNCE_MS = 300;
+
+export function TaskWorkspace({ timeZone, isVisible = true }: TaskWorkspaceProps) {
   const [filters, setFilters] = useState<TaskFilterState>(DEFAULT_TASK_FILTERS);
+  const [debouncedQuery, setDebouncedQuery] = useState(DEFAULT_TASK_FILTERS.q);
   const [formState, setFormState] = useState<{ open: boolean; task: TaskDto | null; key: number }>({
     open: false,
     task: null,
@@ -40,12 +44,56 @@ export function TaskWorkspace({ timeZone }: TaskWorkspaceProps) {
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
 
-  const swrKey = useMemo(() => buildTasksUrl(filters, timeZone), [filters, timeZone]);
-  const { data, error, isLoading, mutate } = useSWR<TaskDto[]>(swrKey, fetchTasks, {
-    keepPreviousData: true,
-    revalidateOnFocus: true,
-  });
+  useEffect(() => {
+    if (!statusMessage) return;
+    if (!isVisible) {
+      const clearTimer = window.setTimeout(() => setStatusMessage(""), 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    const timer = window.setTimeout(() => setStatusMessage(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage, isVisible]);
+
+  useEffect(() => {
+    if (filters.q === debouncedQuery) return;
+    if (filters.q === "") {
+      const clearTimer = window.setTimeout(() => setDebouncedQuery(""), 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(filters.q), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [filters.q, debouncedQuery]);
+
+  useEffect(() => {
+    return () => {
+      activeFetchControllerRef.current?.abort();
+      activeFetchControllerRef.current = null;
+    };
+  }, []);
+
+  const swrKey = useMemo(
+    () => buildTasksUrl({ ...filters, q: debouncedQuery }, timeZone),
+    [filters, debouncedQuery, timeZone],
+  );
+  const { data, error, isLoading, mutate } = useSWR<TaskDto[]>(
+    swrKey,
+    (url: string) => {
+      activeFetchControllerRef.current?.abort();
+      const controller = new AbortController();
+      activeFetchControllerRef.current = controller;
+      return fetchTasks(url, controller.signal).finally(() => {
+        if (activeFetchControllerRef.current === controller) {
+          activeFetchControllerRef.current = null;
+        }
+      });
+    },
+    {
+      keepPreviousData: true,
+      revalidateOnFocus: true,
+    },
+  );
 
   const tasks = data ?? [];
   const filtered = hasActiveFilters(filters);

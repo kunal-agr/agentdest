@@ -13,14 +13,14 @@
 | QA-05 | Medium | Agent mode / `ConfirmationCard` Cancel triggers redundant `cancelPendingAction` | Fixed | A |
 | QA-07 | Low–Medium | Classic mode / `Delete task` confirmation (`double-click` duplicate `DELETE`) | Fixed | A |
 | QA-08 | Low–Medium | Agent mode / Outer `ToolCallCard` header stuck on `Waiting for confirmation` | Fixed | A |
-| QA-02 | High | Header / `ModeToggle` clipping at `360px` | Open | B |
-| QA-03 | High | Classic mode / `Create task` modal overflow at `360×400` | Open | B |
-| QA-06 | Medium | Classic & Agent / Mobile touch targets smaller than `44×44px` | Open | B |
-| QA-09 | Low–Medium | Classic mode / Filter chip scrollbar and clipped `High` chip at `360px` | Open | B |
-| QA-13 (UI) | Low | Agent mode / `ToolCallCard` truncation & chat right-edge gutter at `360px` | Open | B |
-| QA-10 | Low | Assets / Missing `/favicon.ico` (`404`) | Open | C |
-| QA-11 | Low | Classic mode / Un-debounced search input | Open | C |
-| QA-12 | Low | Classic mode / `Any date` does not restore `status=all` | Open | C |
+| QA-02 | High | Header / `ModeToggle` clipping at `360px` | Fixed | B |
+| QA-03 | High | Classic mode / `Create task` modal overflow at `360×400` | Fixed | B |
+| QA-06 | Medium | Classic & Agent / Mobile touch targets smaller than `44×44px` | Fixed | B |
+| QA-09 | Low–Medium | Classic mode / Filter chip scrollbar and clipped `High` chip at `360px` | Fixed | B |
+| QA-13 (UI) | Low | Agent mode / `ToolCallCard` truncation & chat right-edge gutter at `360px` | Fixed | B |
+| QA-10 | Low | Assets / Missing `/favicon.ico` (`404`) | Fixed | C |
+| QA-11 | Low | Classic mode / Un-debounced search input | Fixed | C |
+| QA-12 | Low | Classic mode / `Any date` does not restore `status=all` | Fixed | C |
 | QA-13 (non-UI) | Low | Agent mode / Text direction, 4100-char edge case, stale live region, StrictMode abort noise | Open | Later |
 | QA-14 | Observation | Agent mode / Token usage and >5s responses on multi-step turns | Open | Later |
 | QA-15 | Low | Agent mode / Replayed tool-call parts lack `thoughtSignature` (AI SDK warning) | Open | Later |

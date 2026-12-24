@@ -51,7 +51,8 @@ todo-agent/
 │   │   │           └── complete/route.ts  POST /api/tasks/:id/complete (idempotent)
 │   │   ├── chat/page.tsx             Redirects legacy /chat route to / (unified workspace)
 │   │   ├── login/page.tsx            Google sign-in page (redirects signed-in users to /, maps auth errors)
-│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink, --google-*)
+│   │   ├── globals.css               Tailwind v4 @import + DESIGN.md CSS variables (incl. --danger-ink, --google-*, .no-scrollbar)
+│   │   ├── icon.svg                  Night Shift lime-on-near-black SVG favicon (QA-10)
 │   │   ├── layout.tsx                Root layout loading fonts + static THEME_BOOTSTRAP_SCRIPT
 │   │   └── page.tsx                  Dynamic Server Component: auth guard (/login redirect) + APP_TIMEZONE -> WorkspaceShell
 │   ├── db/

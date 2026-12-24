@@ -487,7 +487,7 @@ function ConversationChat({
         onScroll={handleScroll}
         role="log"
         aria-label="Conversation messages"
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2.5 pb-4 sm:pr-3"
       >
         {messages.length === 0 ? (
           <div className="my-auto flex flex-col items-start gap-3 py-10">

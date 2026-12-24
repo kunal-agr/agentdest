@@ -128,8 +128,8 @@ export function buildTasksUrl(
   return `/api/tasks?${params.toString()}`;
 }
 
-export async function fetchTasks(url: string): Promise<TaskDto[]> {
-  const response = await fetch(url, { cache: "no-store" });
+export async function fetchTasks(url: string, signal?: AbortSignal): Promise<TaskDto[]> {
+  const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }

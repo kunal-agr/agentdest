@@ -10,6 +10,7 @@ export interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   maxWidthClass?: string;
   closeOnBackdropClick?: boolean;
+  padded?: boolean;
   children: ReactNode;
 }
 
@@ -25,6 +26,7 @@ export function Dialog({
   initialFocusRef,
   maxWidthClass = "sm:max-w-[440px]",
   closeOnBackdropClick = true,
+  padded = true,
   children,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -77,9 +79,17 @@ export function Dialog({
           onClose();
         }
       }}
-      className={`m-0 w-full max-w-none rounded-t-lg border border-line bg-raised p-0 text-ink shadow-[var(--shadow-dialog)] open:flex open:flex-col sm:m-auto sm:rounded-lg ${maxWidthClass} max-sm:mt-auto max-sm:mb-0`}
+      className={`m-0 max-h-[calc(100dvh-1rem)] w-full max-w-full overflow-hidden rounded-t-lg border border-line bg-raised p-0 text-ink shadow-[var(--shadow-dialog)] open:flex open:flex-col sm:m-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-lg ${maxWidthClass} max-sm:mt-auto max-sm:mb-0`}
     >
-      {open ? <div className="w-full p-6">{children}</div> : null}
+      {open ? (
+        padded ? (
+          <div className="min-h-0 w-full min-w-0 overflow-y-auto p-4 sm:p-6">{children}</div>
+        ) : (
+          <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
+            {children}
+          </div>
+        )
+      ) : null}
     </dialog>
   );
 }

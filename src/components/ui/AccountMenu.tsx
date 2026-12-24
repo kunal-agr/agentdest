@@ -99,7 +99,7 @@ export function AccountMenu({ user }: { user: AccountMenuUser }) {
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors duration-150 hover:bg-raised"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-raised sm:h-10 sm:w-10"
       >
         <span className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-surface bg-subtle text-xs font-semibold text-ink sm:h-8 sm:w-8">
           {showImage ? (

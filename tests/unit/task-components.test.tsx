@@ -229,4 +229,148 @@ describe("Phase 1b Classic UI components", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
   });
+
+  it("ThemeToggle mobile cycling button cycles system -> dark -> light -> system (QA-02, QA-06)", async () => {
+    const user = userEvent.setup();
+    render(<ThemeToggle />);
+
+    const cycleButton = screen.getByRole("button", { name: /Theme: System theme\. Switch to Dark theme/i });
+    expect(cycleButton).toHaveClass("h-11", "w-11");
+
+    await user.click(cycleButton);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+
+    await user.click(screen.getByRole("button", { name: /Theme: Dark theme\. Switch to Light theme/i }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+
+    await user.click(screen.getByRole("button", { name: /Theme: Light theme\. Switch to System theme/i }));
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("system");
+  });
+
+  it("TaskItem and TaskFilters include 44px mobile touch target classes (QA-06, QA-09)", () => {
+    render(
+      <>
+        <ul>
+          <TaskItem
+            task={SAMPLE_TASK}
+            timeZone="Asia/Kolkata"
+            onToggleComplete={vi.fn()}
+            onEdit={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </ul>
+        <TaskFilters filters={DEFAULT_TASK_FILTERS} onChange={vi.fn()} />
+      </>,
+    );
+
+    expect(screen.getByRole("checkbox", { name: /Mark .* as completed/i })).toHaveClass("h-11", "w-11");
+    expect(screen.getByRole("button", { name: /Edit /i })).toHaveClass("h-11", "w-11");
+    expect(screen.getByRole("button", { name: /Delete /i })).toHaveClass("h-11", "w-11");
+    expect(screen.getByRole("button", { name: "High" })).toHaveClass("min-h-11");
+  });
+
+  it("TaskFilters restores previous status when clicking Any date after Overdue (QA-12)", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    const { rerender } = render(
+      <TaskFilters filters={DEFAULT_TASK_FILTERS} onChange={onChange} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Overdue" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_TASK_FILTERS,
+      dueDate: "overdue",
+      status: "pending",
+    });
+
+    rerender(
+      <TaskFilters
+        filters={{ ...DEFAULT_TASK_FILTERS, dueDate: "overdue", status: "pending" }}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_TASK_FILTERS,
+      dueDate: "today",
+      status: "pending",
+    });
+
+    rerender(
+      <TaskFilters
+        filters={{ ...DEFAULT_TASK_FILTERS, dueDate: "today", status: "pending" }}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Any date" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_TASK_FILTERS,
+      dueDate: "all",
+      status: "all",
+    });
+
+    // Explicit status choice clears saved restore target.
+    await user.click(screen.getByRole("button", { name: "Overdue" }));
+    rerender(
+      <TaskFilters
+        filters={{ ...DEFAULT_TASK_FILTERS, dueDate: "overdue", status: "pending" }}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Pending" }));
+    await user.click(screen.getByRole("button", { name: "Any date" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_TASK_FILTERS,
+      dueDate: "all",
+      status: "pending",
+    });
+  });
+
+  it("TaskWorkspace debounces search requests and aborts superseded fetches (QA-11)", async () => {
+    const user = userEvent.setup();
+    const signalsByUrl: Array<{ url: string; signal?: AbortSignal | null }> = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      signalsByUrl.push({ url, signal: init?.signal });
+      if (url.includes("q=alpha")) {
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      }
+      return new Response(JSON.stringify({ tasks: [SAMPLE_TASK] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    renderWithFreshSwr(<TaskWorkspace timeZone="Asia/Kolkata" />);
+    expect(await screen.findByText(SAMPLE_TASK.title)).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Search tasks");
+    const initialCalls = fetchMock.mock.calls.length;
+
+    await user.type(searchInput, "alpha");
+    // No extra per-keystroke fetch should have fired immediately.
+    expect(fetchMock.mock.calls.length).toBe(initialCalls);
+
+    await waitFor(
+      () => {
+        expect(signalsByUrl.some((entry) => entry.url.includes("q=alpha"))).toBe(true);
+      },
+      { timeout: 1000 },
+    );
+    const alphaEntry = signalsByUrl.find((entry) => entry.url.includes("q=alpha"));
+    expect(alphaEntry?.signal?.aborted).toBe(false);
+
+    // Clearing search triggers a new fetch and aborts the superseded in-flight request.
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    await waitFor(() => {
+      expect(alphaEntry?.signal?.aborted).toBe(true);
+    });
+  });
 });

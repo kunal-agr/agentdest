@@ -78,7 +78,7 @@ export function WorkspaceShell({ user = null, timeZone }: WorkspaceShellProps) {
 
       {/* Keep both modes mounted so Classic filters and Agent chat history survive toggles. */}
       <div hidden={mode !== "classic"} className={mode === "classic" ? "flex-1" : "hidden"}>
-        <TaskWorkspace timeZone={timeZone} />
+        <TaskWorkspace timeZone={timeZone} isVisible={mode === "classic"} />
       </div>
 
       <div

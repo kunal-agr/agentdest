@@ -39,7 +39,7 @@ export function TaskItem({
           }
           disabled={busy}
           onClick={() => onToggleComplete(task)}
-          className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed"
+          className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed sm:h-10 sm:w-10"
         >
           <span
             className={`inline-flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border transition-[background-color,border-color] duration-150 ${
@@ -89,7 +89,7 @@ export function TaskItem({
             aria-label={`Edit "${task.title}"`}
             disabled={busy}
             onClick={() => onEdit(task)}
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm text-muted transition-[background-color,color] duration-150 hover:bg-subtle hover:text-ink disabled:cursor-not-allowed disabled:text-faint"
+            className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-sm text-muted transition-[background-color,color] duration-150 hover:bg-subtle hover:text-ink disabled:cursor-not-allowed disabled:text-faint sm:h-10 sm:w-10"
           >
             <Pencil className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -98,7 +98,7 @@ export function TaskItem({
             aria-label={`Delete "${task.title}"`}
             disabled={busy}
             onClick={() => onDelete(task)}
-            className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm text-muted transition-[background-color,color] duration-150 hover:bg-danger-bg hover:text-danger disabled:cursor-not-allowed disabled:text-faint"
+            className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-sm text-muted transition-[background-color,color] duration-150 hover:bg-danger-bg hover:text-danger disabled:cursor-not-allowed disabled:text-faint sm:h-10 sm:w-10"
           >
             <Trash2 className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </button>
