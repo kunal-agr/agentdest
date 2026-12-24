@@ -243,12 +243,12 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 - [x] `VoiceSettingsPopover` (Voice picker with `"online"` label for `localService === false`, privacy note, speed selector, auto-read default OFF) and per-message speaker button (44px mobile target, text parts only, disabled tooltip when unsupported)
 - [x] Unit & StrictMode component tests (`speech-text`, `voice-settings`, `use-speech-synthesis`, QA-17 hidden-slot suppression)
 
-### Phase 7b: Mic input (next)
-- [ ] `VoiceButton` using browser `SpeechRecognition` / `webkitSpeechRecognition`; language setting (`en-IN`, `hi-IN`)
-- [ ] Transcript only fills the chat input — no auto-send (user always reviews and presses Send)
-- [ ] One-time privacy notice before first mic use and plain-English error messages (`not-allowed`, `no-speech`, `network`, `aborted`)
-- [ ] Unsupported-browser fallback (disabled control with clear tooltip)
-- [ ] Manual test notes for Hinglish accuracy in README
+### Phase 7b: Mic input (complete)
+- [x] `VoiceButton` using browser `SpeechRecognition` / `webkitSpeechRecognition`; language setting (`en-IN`, `hi-IN`)
+- [x] Transcript only fills the chat input — no auto-send (user always reviews and presses Send)
+- [x] One-time privacy notice before first mic use and plain-English error messages (`not-allowed`, `no-speech`, `network`, `aborted`)
+- [x] Unsupported-browser fallback (disabled control with clear tooltip)
+- [x] Manual test notes for Hinglish accuracy in README
 
 **Done when:** speaking a task instruction fills the chat input and works end to end in Chrome or Edge; assistant replies can be read aloud cleanly; unsupported browsers degrade gracefully.
 

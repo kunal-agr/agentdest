@@ -100,6 +100,17 @@ Switch to **Agent** mode in the top header and test these prompts manually:
 - `"complete the milk task"` — should search first (`getAllTasks`), then call `completeTask`.
 - `"delete the milk task"` — should show a neutral **"Waiting for confirmation"** card stating the task has **NOT** been deleted yet (full Confirm/Cancel flow arrives in Phase 6).
 
+### Voice input (Phase 7b — manual Hinglish test notes)
+
+Browser speech-to-text (`SpeechRecognition` / `webkitSpeechRecognition`) works best in Chrome or Edge. Transcripts **only fill the chat box** — nothing is sent until you press **Send**. Open **Voice settings** to switch between `en-IN` (default) and `hi-IN`.
+
+Try these phrases manually and verify the transcript before sending:
+
+- **`en-IN`:** `"add task buy milk tomorrow at 5 pm"`, `"show my pending high priority tasks"`, `"complete the milk task"`
+- **`hi-IN` (or Hinglish):** `"kal subah 9 baje dentist appointment add kar"`, `"aaj ke pending tasks dikhao"`, `"milk wala task complete kar do"`
+
+Note: browsers may send microphone audio to their built-in speech service. A one-time privacy notice appears before first mic use.
+
 ## Environment variables
 
 See `.env.example`. Real keys go only in `.env.local`, which is never committed.

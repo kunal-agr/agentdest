@@ -23,10 +23,13 @@ import useSWR from "swr";
 import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { DeleteConversationDialog } from "@/components/chat/DeleteConversationDialog";
 import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
+import { MicPrivacyDialog } from "@/components/chat/MicPrivacyDialog";
 import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
 import { TracePanel } from "@/components/chat/TracePanel";
+import { useSpeechRecognition } from "@/components/chat/useSpeechRecognition";
 import { useSpeechSynthesis } from "@/components/chat/useSpeechSynthesis";
+import { VoiceButton } from "@/components/chat/VoiceButton";
 import { VoiceSettingsPopover } from "@/components/chat/VoiceSettingsPopover";
 import { Button } from "@/components/ui/Button";
 import {
@@ -340,6 +343,14 @@ interface ConversationChatProps {
   speakingMessageId: string | null;
   onSpeak: (messageId: string, text: string) => void;
   onStopSpeech: () => void;
+  micSupported: boolean;
+  micListening: boolean;
+  micInterimTranscript: string;
+  micError: string | null;
+  onMicClick: () => void;
+  onStopMic: () => void;
+  onClearMicError: () => void;
+  onRegisterMicTarget: (slotKey: number, handler: ((text: string) => void) | null) => void;
 }
 
 function ConversationChat({
@@ -359,6 +370,14 @@ function ConversationChat({
   speakingMessageId,
   onSpeak,
   onStopSpeech,
+  micSupported,
+  micListening,
+  micInterimTranscript,
+  micError,
+  onMicClick,
+  onStopMic,
+  onClearMicError,
+  onRegisterMicTarget,
 }: ConversationChatProps) {
   const handleCreated = useCallback(
     (id: string) => {
@@ -476,6 +495,28 @@ function ConversationChat({
     onSpeakRef.current = onSpeak;
   }, [isSlotVisible, autoRead, speechSupported, onSpeak]);
 
+  // Register this slot as the active transcript target (never auto-sends).
+  useEffect(() => {
+    if (!isSlotVisible) {
+      onRegisterMicTarget(slotKey, null);
+      return;
+    }
+    const handleTranscript = (text: string) => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      onClearMicError();
+      setInput((prev) => {
+        const next = prev.trim().length > 0 ? `${prev.trimEnd()} ${cleaned}` : cleaned;
+        return next.slice(0, 4000);
+      });
+      textareaRef.current?.focus();
+    };
+    onRegisterMicTarget(slotKey, handleTranscript);
+    return () => {
+      onRegisterMicTarget(slotKey, null);
+    };
+  }, [isSlotVisible, slotKey, onRegisterMicTarget, onClearMicError]);
+
   useEffect(() => {
     onSlotStatusChange(slotKey, { inFlight: isBusy, hasCooldown: hasRetryCooldown });
   }, [slotKey, isBusy, hasRetryCooldown, onSlotStatusChange]);
@@ -566,6 +607,7 @@ function ConversationChat({
     if (!isSlotVisible || !trimmed || isBusy || isSubmitting || effectiveDailyCap) return;
     await runSubmitGuard(async () => {
       onStopSpeech();
+      onStopMic();
       clearError();
       setSendError(null);
       wasAtBottomRef.current = true;
@@ -840,6 +882,38 @@ function ConversationChat({
       ) : null}
 
       <div className="sticky bottom-0 bg-app pb-[env(safe-area-inset-bottom)]">
+        {isSlotVisible && micError ? (
+          <div
+            role="alert"
+            className="mb-2 flex items-start justify-between gap-2 rounded-sm border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-ink"
+          >
+            <span className="flex items-start gap-1.5">
+              <AlertCircle
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <span>{micError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={onClearMicError}
+              className="shrink-0 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
+        {isSlotVisible && micListening ? (
+          <p
+            aria-live="polite"
+            className="mb-1.5 truncate px-1 text-xs text-muted"
+          >
+            {micInterimTranscript ? `Listening: ${micInterimTranscript}` : "Listening…"}
+          </p>
+        ) : null}
+
         <form
           onSubmit={(event) => void handleSubmit(event)}
           className={`flex min-h-[56px] items-end gap-2 rounded-[14px] border border-line bg-surface p-2 focus-within:ring-2 focus-within:ring-focus ${
@@ -864,6 +938,13 @@ function ConversationChat({
                 : "Message AgentDest…"
             }
             className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:text-muted"
+          />
+
+          <VoiceButton
+            supported={micSupported}
+            listening={isSlotVisible && micListening}
+            disabled={isBusy || isSubmitting || Boolean(effectiveDailyCap)}
+            onClick={onMicClick}
           />
 
           {isBusy ? (
@@ -922,6 +1003,60 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     stop: stopSpeech,
   } = useSpeechSynthesis();
 
+  const [micNoticeOpen, setMicNoticeOpen] = useState(false);
+  const [micInterimTranscript, setMicInterimTranscript] = useState("");
+  const micTargetRef = useRef<{ slotKey: number; handler: (text: string) => void } | null>(null);
+
+  const registerMicTarget = useCallback(
+    (slotKey: number, handler: ((text: string) => void) | null) => {
+      if (handler) {
+        micTargetRef.current = { slotKey, handler };
+      } else if (micTargetRef.current?.slotKey === slotKey) {
+        micTargetRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleFinalTranscript = useCallback((text: string) => {
+    micTargetRef.current?.handler(text);
+  }, []);
+
+  const {
+    supported: micSupported,
+    listening: micListening,
+    error: micError,
+    clearError: clearMicError,
+    start: startMic,
+    stop: stopMic,
+  } = useSpeechRecognition({
+    lang: voiceSettings.recognitionLang,
+    onFinalTranscript: handleFinalTranscript,
+    onInterimTranscript: setMicInterimTranscript,
+    onStart: stopSpeech,
+  });
+
+  const handleMicClick = useCallback(() => {
+    if (!micSupported) return;
+    if (micListening) {
+      stopMic();
+      return;
+    }
+    if (!voiceSettings.micNoticeAccepted) {
+      setMicNoticeOpen(true);
+      return;
+    }
+    stopSpeech();
+    startMic();
+  }, [micSupported, micListening, voiceSettings.micNoticeAccepted, stopMic, stopSpeech, startMic]);
+
+  const handleAcceptMicNotice = useCallback(() => {
+    updateVoiceSettings({ micNoticeAccepted: true });
+    setMicNoticeOpen(false);
+    stopSpeech();
+    startMic();
+  }, [updateVoiceSettings, stopSpeech, startMic]);
+
   // Per-user daily cap state lives above all chat slots so New chat / switching never clears it.
   const [dailyCap, setDailyCap] = useState<DailyCapState | null>(null);
   const [slots, setSlots] = useState<ChatSlotState[]>([
@@ -971,16 +1106,18 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     };
   }, [cancelPendingLoad]);
 
-  // Stop speech when Agent mode is hidden or the active slot changes.
+  // Stop speech and mic when Agent mode is hidden or the active slot changes.
   useEffect(() => {
     if (!isVisible) {
       stopSpeech();
+      stopMic();
     }
-  }, [isVisible, stopSpeech]);
+  }, [isVisible, stopSpeech, stopMic]);
 
   useEffect(() => {
     stopSpeech();
-  }, [activeSlotKey, stopSpeech]);
+    stopMic();
+  }, [activeSlotKey, stopSpeech, stopMic]);
 
   const handleSlotStatusChange = useCallback(
     (slotKey: number, state: { inFlight: boolean; hasCooldown: boolean }) => {
@@ -1007,6 +1144,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
 
   const handleNewChat = useCallback(() => {
     stopSpeech();
+    stopMic();
     cancelPendingLoad();
     setLoadingConversation(false);
     setLoadError(null);
@@ -1038,11 +1176,12 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
       ];
       return evictIdleSlots(next, newKey, MAX_CACHED_CHAT_SLOTS);
     });
-  }, [cancelPendingLoad, stopSpeech]);
+  }, [cancelPendingLoad, stopSpeech, stopMic]);
 
   const handleSelectConversation = useCallback(
     async (id: string) => {
       stopSpeech();
+      stopMic();
       cancelPendingLoad();
       setLoadError(null);
       setSelectedConversationId(id);
@@ -1127,7 +1266,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         }
       }
     },
-    [cancelPendingLoad, stopSpeech],
+    [cancelPendingLoad, stopSpeech, stopMic],
   );
 
   const handleConversationCreated = useCallback(
@@ -1160,6 +1299,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
       await mutateConversations();
       if (conversation.id === selectedConversationId) {
         stopSpeech();
+        stopMic();
       }
 
       // Remove any live slot for this conversation (unmounts & aborts any in-flight stream).
@@ -1191,7 +1331,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         handleNewChat();
       }
     },
-    [mutateConversations, selectedConversationId, handleNewChat, stopSpeech],
+    [mutateConversations, selectedConversationId, handleNewChat, stopSpeech, stopMic],
   );
 
   const handleDailyCapReached = useCallback((state: DailyCapState) => {
@@ -1243,6 +1383,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
           </button>
           <VoiceSettingsPopover
             supported={speechSupported}
+            micSupported={micSupported}
             voices={speechVoices}
             settings={voiceSettings}
             onUpdateSettings={updateVoiceSettings}
@@ -1309,6 +1450,14 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
             speakingMessageId={speakingMessageId}
             onSpeak={speakMessage}
             onStopSpeech={stopSpeech}
+            micSupported={micSupported}
+            micListening={micListening}
+            micInterimTranscript={micInterimTranscript}
+            micError={micError}
+            onMicClick={handleMicClick}
+            onStopMic={stopMic}
+            onClearMicError={clearMicError}
+            onRegisterMicTarget={registerMicTarget}
           />
         ))}
       </main>
@@ -1317,6 +1466,12 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         conversation={deletingConversation}
         onClose={() => setDeletingConversation(null)}
         onConfirm={handleDeleteConfirm}
+      />
+
+      <MicPrivacyDialog
+        open={micNoticeOpen}
+        onClose={() => setMicNoticeOpen(false)}
+        onAccept={handleAcceptMicNotice}
       />
     </div>
   );

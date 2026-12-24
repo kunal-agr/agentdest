@@ -106,10 +106,13 @@ todo-agent/
 │   │   │   ├── ConversationSidebar.tsx Desktop 260px sidebar + mobile slide-over drawer (overflow menu keyboard nav, inline rename)
 │   │   │   ├── DeleteConversationDialog.tsx Cancel-first delete confirmation dialog (reuses Dialog.tsx)
 │   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
+│   │   │   ├── MicPrivacyDialog.tsx  One-time privacy notice dialog before first mic use (Cancel-first, persists micNoticeAccepted) (Phase 7b)
 │   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, renders ConfirmationCard for delete confirmations)
 │   │   │   ├── TracePanel.tsx        Collapsible per-message trace panel (plain-text JSON, 240-char truncate + Show more)
-│   │   │   ├── VoiceSettingsPopover.tsx TTS settings popover (voice w/ online label, privacy line, speed, auto-read OFF) (Phase 7a)
+│   │   │   ├── VoiceButton.tsx       Mic toggle button (44px mobile target, pulsing stop, disabled tooltip when unsupported) (Phase 7b)
+│   │   │   ├── VoiceSettingsPopover.tsx TTS & mic settings popover (voice w/ online label, speed, auto-read OFF, en-IN/hi-IN mic lang) (Phase 7a/7b)
 │   │   │   ├── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
+│   │   │   ├── useSpeechRecognition.ts Web Speech STT hook (strict types, runId guard, StrictMode-safe, plain-English errors) (Phase 7b)
 │   │   │   └── useSpeechSynthesis.ts Web Speech TTS hook (async voices, runId guard, StrictMode-safe, stop lifecycle) (Phase 7a)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
@@ -183,6 +186,7 @@ todo-agent/
 │       ├── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
 │       ├── tool-call-log.service.test.ts  Unit tests for ToolCallLogService (recordRun, grouping, NotFoundError, retention)
 │       ├── trace-panel.test.tsx      TracePanel tests (non-UUID hidden, lazy load, plain-text XSS safety, Show more, Retry)
+│       ├── use-speech-recognition.test.tsx  StrictMode STT hook & ChatPanel privacy/no-auto-send/language tests (Phase 7b)
 │       ├── use-speech-synthesis.test.tsx  StrictMode TTS hook & ChatPanel hidden-slot/unsupported tests (Phase 7a)
 │       ├── use-submit-guard.test.tsx Shared guard, rapid double-click (QuickAdd/Delete/ChatPanel), and 409 CONFLICT tests
 │       └── voice-settings.test.ts    Unit tests for voice-settings storage fallback, no autoSend, and en-IN/local ranking (Phase 7a)
@@ -193,7 +197,7 @@ todo-agent/
     ├── DEPLOY.md                     Vercel + Supabase production deployment runbook, env vars, migrations, rollback
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
     ├── EVALS.md                      Manual eval guide, flags, case format, and 90% target pass rate
-    ├── PHASES.md                     Build order and phase checklists (Phases 0–6b & 7a complete; 7b next)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0–7b complete; Phase 8 next)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── QA_REPORT.md                  Manual QA findings (2026-12-24), status table, batches, and not-tested list
     ├── REPO.md                       Session memory: folder structure and file guide (this file)

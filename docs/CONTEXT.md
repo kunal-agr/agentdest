@@ -5,10 +5,21 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 7a (Text-to-speech) complete; Phase 7b (Mic input) next
-- **Next step:** Run the manual 7a browser checks (Chrome desktop & Chrome Android), then start **Phase 7b (Mic input)** — start a new session with `hello boss` and confirm the 7b plan before writing code.
+- **Current phase:** 7b (Mic input) complete; Phase 7 (Voice) complete — Phase 8 (Deployment) next
+- **Next step:** Start **Phase 8 (Deployment)** — start a new session with `hello boss` and confirm the Phase 8 checklist in `docs/PHASES.md` / `docs/DEPLOY.md` before making changes.
 
 ## What happened
+
+- Completed and manually verified **Phase 7b (Mic input / speech-to-text)** end to end (browser Web Speech API only, zero new dependencies, zero backend/DB/agent changes, no `.env*` files read, `next.config.ts` `Permissions-Policy: microphone=(self)` untouched, **no `autoSend`** — transcripts only fill the input and user always presses Send):
+  - Added `src/components/chat/useSpeechRecognition.ts` (strict TypeScript interfaces, no `any`, `SpeechRecognition` / `webkitSpeechRecognition`, `runId` stale-callback guard, StrictMode-safe lifecycle, stops on `visibilitychange` hidden / `pagehide` / `beforeunload` / unmount, plain-English error messages for `not-allowed`, `service-not-allowed`, `no-speech`, `audio-capture`, `network`, and ignores `aborted`).
+  - Added `src/components/chat/MicPrivacyDialog.tsx` (reuses `Dialog.tsx`, Cancel-first focus, one-time privacy notice before first mic use, persists `micNoticeAccepted`).
+  - Added `src/components/chat/VoiceButton.tsx` (`44×44px` mobile touch target / `40px` desktop, pulsing stop state while listening, `aria-pressed`, disabled with clear tooltip when unsupported).
+  - Updated `src/components/chat/VoiceSettingsPopover.tsx` with **Voice input language** selector (`en-IN`, `hi-IN`) and reminder that dictated text only fills the chat box.
+  - Lifted single `useSpeechRecognition` owner into outer `src/components/chat/ChatPanel.tsx` above all QA-17 slots; routes transcripts only to the active visible slot (appends with a space, never auto-sends), stops TTS when mic starts, stops mic on Send / conversation switch / New chat / active delete / Classic switch / tab hide, and displays inline `"Listening…"` interim text and dismissible plain-English error alerts. Kept Phase 7a's stop-on-chat/tab-switch TTS behavior as is per user decision.
+  - Added `tests/unit/use-speech-recognition.test.tsx` (6 StrictMode tests covering error mapping, tab hide, stale callbacks, unsupported fallback, one-time privacy notice + no auto-send + append, and `en-IN`/`hi-IN` switching).
+  - Updated `README.md` (Hinglish manual test notes) and ticked all Phase 7b items in `docs/PHASES.md`.
+  - All 9 manual browser checks passed (first-time notice, no repeat after reload, no auto-send, append/concat, `en-IN` vs `hi-IN` accuracy, TTS↔Mic handoff, stop on navigation/tab hide, blocked permission error, unsupported state).
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (`26/26` files, `224/224`), `npm run test:integration` (`10/10` files, `40/40` on `todoagent_test`), and `npm run build` (clean Turbopack build).
 
 - Completed **Phase 7a (Text-to-speech)** end to end (browser Web Speech API only, zero new dependencies, zero backend/DB/agent changes, no `.env*` files read, `next.config.ts` `Permissions-Policy: microphone=(self)` untouched; **Phase 7b not started**):
   - Added pure `markdownToSpeechText()` and `chunkSpeechText()` (≤180 chars) in `src/lib/speech-text.ts` (replaces fenced code blocks with `"code block omitted."`, strips inline code, links/URLs, headings, lists, emphasis, blockquotes, and tables). Spoken text is never logged or stored.
@@ -170,5 +181,5 @@ Update this file at the end of every session (`bye boss`).
 
 ## Open items for upcoming phases
 
-- **Manual checks:** Run Phase 7a manual browser checks (Chrome desktop & Chrome Android) before starting **Phase 7b (Mic input)**; optionally run `npm run eval -- --limit 5` (and then `npm run eval`) against `todoagent_test` to check the 90% target pass rate, and optionally run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev`.
-- **Phase 7b (next):** Add `VoiceButton` + `useSpeechRecognition`, language selector (`en-IN`, `hi-IN`), one-time privacy notice before first mic use, plain-English error messages (`not-allowed`, `no-speech`, `network`, `aborted`), unsupported-browser fallback, and Hinglish manual test notes in `README.md`. **No `autoSend` — mic text only fills the input and user always presses Send.**
+- **Optional manual checks:** Optionally run `npm run eval -- --limit 5` (and then `npm run eval`) against `todoagent_test` to check the 90% target pass rate, and optionally run `npm run agent:cli -- --user <users.id> "add task buy milk tomorrow 5pm"` against `todoagent_dev`.
+- **Phase 8 (next):** Production deployment to Vercel + Supabase per `docs/PHASES.md` and `docs/DEPLOY.md` (env vars, OAuth redirect URI, production migrations, `/api/health`, sign-in, Classic CRUD, and Agent chat verification, plus remaining `docs/SECURITY.md` §7 items).

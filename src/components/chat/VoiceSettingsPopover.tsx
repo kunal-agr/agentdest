@@ -3,12 +3,20 @@
 import { SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  RECOGNITION_LANGUAGES,
   SPEECH_RATE_OPTIONS,
+  type RecognitionLanguage,
   type VoiceSettings,
 } from "@/lib/voice-settings";
 
+const RECOGNITION_LANGUAGE_LABELS: Record<RecognitionLanguage, string> = {
+  "en-IN": "English (India) — en-IN",
+  "hi-IN": "Hindi (India) — hi-IN",
+};
+
 export interface VoiceSettingsPopoverProps {
   supported: boolean;
+  micSupported?: boolean;
   voices: SpeechSynthesisVoice[];
   settings: VoiceSettings;
   onUpdateSettings: (patch: Partial<VoiceSettings>) => void;
@@ -16,6 +24,7 @@ export interface VoiceSettingsPopoverProps {
 
 export function VoiceSettingsPopover({
   supported,
+  micSupported = false,
   voices,
   settings,
   onUpdateSettings,
@@ -27,6 +36,7 @@ export function VoiceSettingsPopover({
   const voiceSelectId = useId();
   const rateSelectId = useId();
   const autoReadId = useId();
+  const micLangSelectId = useId();
   const titleId = useId();
 
   useEffect(() => {
@@ -175,6 +185,32 @@ export function VoiceSettingsPopover({
               </label>
             </div>
           )}
+
+          {micSupported ? (
+            <div className="mt-3 space-y-1 border-t border-line pt-3">
+              <label htmlFor={micLangSelectId} className="block text-xs font-medium text-muted">
+                Voice input language
+              </label>
+              <select
+                id={micLangSelectId}
+                value={settings.recognitionLang}
+                onChange={(event) => {
+                  const next = event.target.value === "hi-IN" ? "hi-IN" : "en-IN";
+                  onUpdateSettings({ recognitionLang: next });
+                }}
+                className="h-10 w-full rounded-sm border border-line bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {RECOGNITION_LANGUAGES.map((code) => (
+                  <option key={code} value={code}>
+                    {RECOGNITION_LANGUAGE_LABELS[code]}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] leading-snug text-faint">
+                Dictated text only fills the chat box. You press Send.
+              </p>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
