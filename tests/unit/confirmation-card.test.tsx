@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { createUIMessageStream, simulateReadableStream } from "ai";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ConfirmationCard } from "@/components/chat/ConfirmationCard";
+import { ToolCallCard, type AnyToolUIPart } from "@/components/chat/ToolCallCard";
 import { formatConfirmationFollowUpMessage } from "@/lib/confirmations-api";
 import { render } from "./render";
 
@@ -398,5 +399,129 @@ describe("ConfirmationCard (DESIGN.md 4.8, FR-CHAT-007)", () => {
     expect(await screen.findByText("Cancelled — no tasks were deleted.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm delete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("ToolCallCard header shows Checking… until hydrated, then Waiting for confirmation, and updates live & on reload (QA-08)", async () => {
+    const user = userEvent.setup();
+    let resolveGet!: (res: Response) => void;
+
+    const deletePart: AnyToolUIPart = {
+      type: "dynamic-tool",
+      toolName: "deleteTask",
+      toolCallId: "tc-header-1",
+      state: "output-available",
+      input: { id: "t1" },
+      output: {
+        ok: true,
+        data: {
+          status: "confirmation_required",
+          confirmationId: CONF_ID,
+          actionType: "DELETE_TASK",
+          taskId: "t1",
+          title: "Buy milk",
+          summary: 'Task "Buy milk" has NOT been deleted yet.',
+        },
+      },
+    };
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/api/confirmations/${CONF_ID}`) && (!init?.method || init.method === "GET")) {
+        return new Promise<Response>((resolve) => {
+          resolveGet = resolve;
+        });
+      }
+      if (url.endsWith(`/api/confirmations/${CONF_ID}/cancel`)) {
+        return jsonResponse({
+          confirmation: {
+            id: CONF_ID,
+            conversationId: null,
+            actionType: "DELETE_TASK",
+            payload: { taskId: "t1", title: "Buy milk" },
+            status: "CANCELLED",
+            createdAt: "2026-12-23T12:00:00.000Z",
+            expiresAt: "2026-12-23T12:10:00.000Z",
+            resolvedAt: "2026-12-23T12:01:00.000Z",
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const { unmount } = render(<ToolCallCard part={deletePart} />);
+
+    // Before GET resolves, header shows neutral Checking… (NOT Waiting for confirmation).
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting for confirmation")).not.toBeInTheDocument();
+
+    resolveGet(
+      jsonResponse({
+        confirmation: {
+          id: CONF_ID,
+          conversationId: null,
+          actionType: "DELETE_TASK",
+          payload: { taskId: "t1", title: "Buy milk" },
+          status: "PENDING",
+          createdAt: "2026-12-23T12:00:00.000Z",
+          expiresAt: "2026-12-23T12:10:00.000Z",
+          resolvedAt: null,
+        },
+      }),
+    );
+
+    expect(await screen.findByText("Waiting for confirmation")).toBeInTheDocument();
+
+    // Clicking Cancel updates the outer header to Cancelled live.
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Waiting for confirmation")).not.toBeInTheDocument();
+
+    unmount();
+
+    // Reload hydration directly shows Confirmed / Expired in the outer header.
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        confirmation: {
+          id: CONF_ID,
+          conversationId: null,
+          actionType: "DELETE_TASK",
+          payload: { taskId: "t1", title: "Buy milk" },
+          status: "CONFIRMED",
+          createdAt: "2026-12-23T12:00:00.000Z",
+          expiresAt: "2026-12-23T12:10:00.000Z",
+          resolvedAt: "2026-12-23T12:01:00.000Z",
+        },
+      }),
+    ) as typeof fetch;
+
+    const { unmount: unmountConfirmed } = render(<ToolCallCard part={deletePart} />);
+    await waitFor(() => {
+      expect(screen.getAllByText("Confirmed").length).toBeGreaterThanOrEqual(1);
+    });
+    expect(screen.queryByText("Waiting for confirmation")).not.toBeInTheDocument();
+    unmountConfirmed();
+
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        confirmation: {
+          id: CONF_ID,
+          conversationId: null,
+          actionType: "DELETE_TASK",
+          payload: { taskId: "t1", title: "Buy milk" },
+          status: "EXPIRED",
+          createdAt: "2026-12-23T12:00:00.000Z",
+          expiresAt: "2026-12-23T12:10:00.000Z",
+          resolvedAt: "2026-12-23T12:10:00.000Z",
+        },
+      }),
+    ) as typeof fetch;
+
+    render(<ToolCallCard part={deletePart} />);
+    await waitFor(() => {
+      expect(screen.getByText("Expired")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Waiting for confirmation")).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import {
   conversations,
@@ -14,6 +14,11 @@ export interface AppendMessageInput {
   parts: unknown[];
   metadata?: MessageRunMetadata | null;
 }
+
+export type AppendUserMessageIfIdleResult =
+  | { status: "inserted"; message: MessageRow }
+  | { status: "not_found" }
+  | { status: "busy" };
 
 export interface ConversationRepository {
   create(userId: string, data: { title?: string | null }): Promise<ConversationRow>;
@@ -35,6 +40,12 @@ export interface ConversationRepository {
     conversationId: string,
     message: AppendMessageInput,
   ): Promise<MessageRow | null>;
+  appendUserMessageIfIdle(
+    userId: string,
+    conversationId: string,
+    parts: unknown[],
+    options: { staleAfterMs: number; now: Date },
+  ): Promise<AppendUserMessageIfIdleResult>;
 }
 
 export class DrizzleConversationRepository implements ConversationRepository {
@@ -152,6 +163,61 @@ export class DrizzleConversationRepository implements ConversationRepository {
         .returning();
 
       return inserted ?? null;
+    });
+  }
+
+  async appendUserMessageIfIdle(
+    userId: string,
+    conversationId: string,
+    parts: unknown[],
+    options: { staleAfterMs: number; now: Date },
+  ): Promise<AppendUserMessageIfIdleResult> {
+    const db = getDb();
+    return db.transaction(async (tx) => {
+      // Transaction-scoped lock: safe with Supabase Transaction Pooler (6543) and auto-releases on commit/rollback.
+      const lockKey = `${userId}:${conversationId}`;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+
+      const [conversation] = await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)));
+
+      if (!conversation) {
+        return { status: "not_found" as const };
+      }
+
+      const [latest] = await tx
+        .select({ role: messages.role, createdAt: messages.createdAt })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(1);
+
+      if (
+        latest &&
+        latest.role === "user" &&
+        options.now.getTime() - latest.createdAt.getTime() < options.staleAfterMs
+      ) {
+        return { status: "busy" as const };
+      }
+
+      await tx
+        .update(conversations)
+        .set({ updatedAt: options.now })
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)));
+
+      const [inserted] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          role: "user",
+          parts,
+          metadata: null,
+        })
+        .returning();
+
+      return { status: "inserted" as const, message: inserted! };
     });
   }
 }

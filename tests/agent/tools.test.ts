@@ -359,6 +359,7 @@ function createMockConfirmationService(): ConfirmationService {
     getConfirmation: vi.fn(),
     confirmAction: vi.fn(),
     cancelAction: vi.fn(),
+    cancelActionIdempotent: vi.fn(),
   } as unknown as ConfirmationService;
 }
 
@@ -507,33 +508,89 @@ describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-
       expect(result.error.message).toContain("ids");
     }
   });
-  it("cancelPendingAction cancels owned pending action and maps NOT_FOUND / CONFLICT / VALIDATION_ERROR (FR-TOOL-008)", async () => {
+  it("cancelPendingAction is idempotent for CANCELLED and returns ok:false for CONFIRMED/EXPIRED/NOT_FOUND (FR-TOOL-008, QA-05)", async () => {
     const service = createMockService();
     const confirmations = createMockConfirmationService();
-    vi.mocked(confirmations.cancelAction).mockResolvedValueOnce({
-      confirmation: {
-        id: CONFIRMATION_ID,
-        conversationId: CONVERSATION_ID,
-        actionType: "DELETE_TASK",
-        payload: { taskId: ID_1, title: "Pay rent" },
-        status: "CANCELLED",
-        createdAt: "2026-12-23T12:00:00.000Z",
-        expiresAt: "2026-12-23T12:10:00.000Z",
-        resolvedAt: "2026-12-23T12:01:00.000Z",
-      },
-    });
+    const baseDto = {
+      id: CONFIRMATION_ID,
+      conversationId: CONVERSATION_ID,
+      actionType: "DELETE_TASK" as const,
+      payload: { taskId: ID_1, title: "Pay rent" },
+      createdAt: "2026-12-23T12:00:00.000Z",
+      expiresAt: "2026-12-23T12:10:00.000Z",
+      resolvedAt: "2026-12-23T12:01:00.000Z",
+    };
+
     const tools = buildTaskTools(ctx, service, confirmations);
 
+    // 1. Newly cancelled -> ok: true, alreadyResolved: false
+    vi.mocked(confirmations.cancelActionIdempotent).mockResolvedValueOnce({
+      status: "CANCELLED",
+      alreadyResolved: false,
+      confirmation: { ...baseDto, status: "CANCELLED" },
+    });
     const okRes = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
     expect(service.delete).not.toHaveBeenCalled();
-    expect(confirmations.cancelAction).toHaveBeenCalledWith(ctx.userId, CONFIRMATION_ID, ctx.now);
+    expect(confirmations.cancelActionIdempotent).toHaveBeenCalledWith(
+      ctx.userId,
+      CONFIRMATION_ID,
+      ctx.now,
+    );
     expect(okRes.ok).toBe(true);
     if (okRes.ok) {
       expect(okRes.data.status).toBe("CANCELLED");
+      expect(okRes.data.alreadyResolved).toBe(false);
       expect(okRes.data.confirmationId).toBe(CONFIRMATION_ID);
     }
 
-    vi.mocked(confirmations.cancelAction).mockRejectedValueOnce(
+    // 2. Already cancelled -> ok: true, alreadyResolved: true (idempotent)
+    vi.mocked(confirmations.cancelActionIdempotent).mockResolvedValueOnce({
+      status: "CANCELLED",
+      alreadyResolved: true,
+      confirmation: { ...baseDto, status: "CANCELLED" },
+    });
+    const alreadyCancelled = await execTool(tools.cancelPendingAction, {
+      confirmationId: CONFIRMATION_ID,
+    });
+    expect(alreadyCancelled.ok).toBe(true);
+    if (alreadyCancelled.ok) {
+      expect(alreadyCancelled.data.status).toBe("CANCELLED");
+      expect(alreadyCancelled.data.alreadyResolved).toBe(true);
+      expect(alreadyCancelled.data.summary).toContain("already cancelled");
+    }
+
+    // 3. Already confirmed -> ok: false, ALREADY_CONFIRMED
+    vi.mocked(confirmations.cancelActionIdempotent).mockResolvedValueOnce({
+      status: "CONFIRMED",
+      alreadyResolved: true,
+      confirmation: { ...baseDto, status: "CONFIRMED" },
+    });
+    const alreadyConfirmed = await execTool(tools.cancelPendingAction, {
+      confirmationId: CONFIRMATION_ID,
+    });
+    expect(alreadyConfirmed.ok).toBe(false);
+    if (!alreadyConfirmed.ok) {
+      expect(alreadyConfirmed.error.code).toBe("ALREADY_CONFIRMED");
+      expect(alreadyConfirmed.error.message).toMatch(/already confirmed/i);
+    }
+
+    // 4. Expired -> ok: false, CONFIRMATION_EXPIRED
+    vi.mocked(confirmations.cancelActionIdempotent).mockResolvedValueOnce({
+      status: "EXPIRED",
+      alreadyResolved: true,
+      confirmation: { ...baseDto, status: "EXPIRED" },
+    });
+    const expired = await execTool(tools.cancelPendingAction, {
+      confirmationId: CONFIRMATION_ID,
+    });
+    expect(expired.ok).toBe(false);
+    if (!expired.ok) {
+      expect(expired.error.code).toBe("CONFIRMATION_EXPIRED");
+      expect(expired.error.message).toMatch(/expired/i);
+    }
+
+    // 5. Missing -> ok: false, NOT_FOUND
+    vi.mocked(confirmations.cancelActionIdempotent).mockRejectedValueOnce(
       new NotFoundError("Confirmation not found."),
     );
     const missing = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
@@ -542,15 +599,7 @@ describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-
       expect(missing.error.code).toBe("NOT_FOUND");
     }
 
-    vi.mocked(confirmations.cancelAction).mockRejectedValueOnce(
-      new ConflictError("This confirmation has already been used."),
-    );
-    const conflict = await execTool(tools.cancelPendingAction, { confirmationId: CONFIRMATION_ID });
-    expect(conflict.ok).toBe(false);
-    if (!conflict.ok) {
-      expect(conflict.error.code).toBe("CONFLICT");
-    }
-
+    // 6. Invalid UUID -> ok: false, VALIDATION_ERROR
     const bad = await execTool(tools.cancelPendingAction, { confirmationId: "not-a-uuid" });
     expect(bad.ok).toBe(false);
     if (!bad.ok) {

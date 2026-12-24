@@ -44,7 +44,7 @@ export const POST = handleRoute(async (request, { requestId }) => {
     Math.max(0, maxHistoryMessages - 1),
   );
 
-  await conversationService.appendUserMessage(userId, conversation.id, input.message.parts);
+  await conversationService.appendUserMessageIfIdle(userId, conversation.id, input.message.parts);
 
   const combinedMessages = [
     ...history.map((msg) => ({

@@ -47,6 +47,7 @@ function makeMockRepo(): ConversationRepository {
     rename: vi.fn(),
     delete: vi.fn(),
     appendMessage: vi.fn(),
+    appendUserMessageIfIdle: vi.fn(),
   };
 }
 

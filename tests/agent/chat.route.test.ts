@@ -131,6 +131,8 @@ vi.mock("@/services/conversation.service", async (importOriginal) => {
         mockGetHistoryForModel(userId, convId, max),
       appendUserMessage: (userId: string, convId: string, parts: unknown[]) =>
         mockAppendUserMessage(userId, convId, parts),
+      appendUserMessageIfIdle: (userId: string, convId: string, parts: unknown[]) =>
+        mockAppendUserMessage(userId, convId, parts),
       appendAssistantMessage: (userId: string, convId: string, parts: unknown[]) =>
         mockAppendAssistantMessage(userId, convId, parts),
     },

@@ -2,8 +2,10 @@ import { ZodError, type z } from "zod";
 import { AppError, type ErrorCode } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 
+export type ToolErrorCode = ErrorCode | "ALREADY_CONFIRMED" | "CONFIRMATION_EXPIRED";
+
 export interface ToolErrorPayload {
-  code: ErrorCode;
+  code: ToolErrorCode;
   message: string;
 }
 
@@ -13,7 +15,7 @@ export function ok<T>(data: T): ToolResult<T> {
   return { ok: true, data };
 }
 
-export function fail(code: ErrorCode, message: string): ToolResult<never> {
+export function fail(code: ToolErrorCode, message: string): ToolResult<never> {
   return { ok: false, error: { code, message } };
 }
 

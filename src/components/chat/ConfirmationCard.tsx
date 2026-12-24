@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Clock, LoaderCircle, Trash2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -26,6 +26,7 @@ export interface ConfirmationCardProps {
   items?: ConfirmationItemPreview[];
   /** Incremented when a matching cancelPendingAction tool call succeeds so the card refreshes. */
   refreshKey?: number;
+  onStatusChange?: (status: ConfirmationStatus) => void;
   onResolved?: (event: ConfirmationResolutionEvent) => void;
 }
 
@@ -75,12 +76,22 @@ function FinalStatusBanner({
  * Hydrates real server status via GET /api/confirmations/[id] so page reloads show the truth.
  */
 export function ConfirmationCard(props: ConfirmationCardProps) {
-  const { confirmationId, actionType, refreshKey = 0, onResolved } = props;
+  const { confirmationId, actionType, refreshKey = 0, onStatusChange, onResolved } = props;
   const [status, setStatus] = useState<ConfirmationStatus>("PENDING");
   const [isHydrating, setIsHydrating] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState<"confirm" | "cancel" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [outcomeSummary, setOutcomeSummary] = useState<string | null>(null);
+
+  const onStatusChangeRef = useRef(onStatusChange);
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+  }, [onStatusChange]);
+
+  const applyServerStatus = useCallback((nextStatus: ConfirmationStatus) => {
+    setStatus(nextStatus);
+    onStatusChangeRef.current?.(nextStatus);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,12 +100,12 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     fetchConfirmation(confirmationId, controller.signal)
       .then((confirmation) => {
         if (!active) return;
-        setStatus(confirmation.status);
+        applyServerStatus(confirmation.status);
       })
       .catch((error: unknown) => {
         if (!active || controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 404) {
-          setStatus("EXPIRED");
+          applyServerStatus("EXPIRED");
           return;
         }
         setErrorMessage("Couldn't check confirmation status. Please try again.");
@@ -108,7 +119,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
       active = false;
       controller.abort();
     };
-  }, [confirmationId, refreshKey]);
+  }, [confirmationId, refreshKey, applyServerStatus]);
 
   // Refresh a pending card when the tab regains focus so stale cards update across tabs.
   useEffect(() => {
@@ -117,7 +128,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     const handleFocus = () => {
       fetchConfirmation(confirmationId)
         .then((confirmation) => {
-          setStatus(confirmation.status);
+          applyServerStatus(confirmation.status);
         })
         .catch(() => {
           // Ignore silent background focus-refresh errors.
@@ -128,7 +139,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     return () => {
       window.removeEventListener("focus", handleFocus);
     };
-  }, [confirmationId, status]);
+  }, [confirmationId, status, applyServerStatus]);
 
   const items = getPreviewItems(props);
   const isBulk = actionType === "BULK_DELETE_TASKS";
@@ -139,7 +150,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
   async function refreshStatusAfterConflict(): Promise<void> {
     try {
       const latest = await fetchConfirmation(confirmationId);
-      setStatus(latest.status);
+      applyServerStatus(latest.status);
     } catch {
       // Keep the displayed conflict message if status lookup also fails.
     }
@@ -150,7 +161,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     setIsSubmitting("confirm");
     try {
       const result = await confirmPendingAction(confirmationId);
-      setStatus(result.confirmation.status);
+      applyServerStatus(result.confirmation.status);
 
       const parts: string[] = [];
       if (result.deletedCount > 0) {
@@ -190,7 +201,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     setIsSubmitting("cancel");
     try {
       const result = await cancelPendingAction(confirmationId);
-      setStatus(result.confirmation.status);
+      applyServerStatus(result.confirmation.status);
       onResolved?.({ status: "CANCELLED" });
     } catch (error: unknown) {
       if (error instanceof ApiError) {

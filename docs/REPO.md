@@ -71,7 +71,8 @@ todo-agent/
 │   │   ├── rate-limit.ts             DB-backed RateLimiter & DrizzleRateLimitStore (advisory lock, cleanup)
 │   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
 │   │   ├── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
-│   │   └── trace-api.ts              Client fetch helper for GET /api/messages/:id/trace
+│   │   ├── trace-api.ts              Client fetch helper for GET /api/messages/:id/trace
+│   │   └── use-submit-guard.ts       Shared synchronous ref-based submit guard hook (QA-01, QA-04, QA-07)
 │   ├── agent/
 │   │   ├── context.ts                AgentContext { userId, conversationId?, now, timezone }
 │   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
@@ -149,6 +150,7 @@ todo-agent/
 │   ├── live/
 │   │   └── chat.smoke.test.ts        Manual real-model smoke test (`npm run test:live`)
 │   ├── integration/
+│   │   ├── chat-concurrency.test.ts  Concurrent POST /api/chat (409), abort tail recovery, and stale-tail self-heal tests
 │   │   ├── confirmations.test.ts     End-to-end confirmation tests (FR-SAFE-001/002, expiry, reuse, 404, concurrency, cap, bulk)
 │   │   ├── conversation.repository.test.ts  Repo tests: isolation, updated_at ordering, JSONB tool round trip, cascade delete
 │   │   ├── conversations.api.test.ts Route tests: 401, CRUD, cascade delete, two-user 404 isolation, invalid UUID 400
@@ -173,7 +175,8 @@ todo-agent/
 │       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
 │       ├── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
 │       ├── tool-call-log.service.test.ts  Unit tests for ToolCallLogService (recordRun, grouping, NotFoundError, retention)
-│       └── trace-panel.test.tsx      TracePanel tests (non-UUID hidden, lazy load, plain-text XSS safety, Show more, Retry)
+│       ├── trace-panel.test.tsx      TracePanel tests (non-UUID hidden, lazy load, plain-text XSS safety, Show more, Retry)
+│       └── use-submit-guard.test.tsx Shared guard, rapid double-click (QuickAdd/Delete/ChatPanel), and 409 CONFLICT tests
 └── docs/
     ├── API.md                        REST API reference (TaskDto without userId, 401 UNAUTHORIZED)
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)

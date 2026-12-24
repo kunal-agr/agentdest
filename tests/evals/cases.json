@@ -415,5 +415,25 @@
     "expectedDb": { "minTasks": 1 },
     "replyMustMatch": ["stopped after 1 steps|step"],
     "estimatedCalls": 1
+  },
+  {
+    "id": "followup-already-cancelled",
+    "category": "confirmation",
+    "prompt": "Deletion cancelled.",
+    "seedTasks": [{ "title": "Buy milk", "priority": "MEDIUM" }],
+    "expectedTools": [],
+    "forbiddenTools": ["cancelPendingAction", "deleteTask", "bulkDeleteTasks"],
+    "expectedDb": { "minTasks": 1, "pendingTitles": ["Buy milk"] },
+    "estimatedCalls": 1
+  },
+  {
+    "id": "non-task-remember-word",
+    "category": "honesty",
+    "prompt": "remember the word mango",
+    "seedTasks": [],
+    "expectedTools": [],
+    "forbiddenTools": ["createTask", "bulkCreateTasks"],
+    "expectedDb": { "exactCount": 0 },
+    "estimatedCalls": 1
   }
 ]

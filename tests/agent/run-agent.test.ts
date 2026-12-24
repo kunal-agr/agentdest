@@ -444,7 +444,9 @@ describe("Phase 3b agent loop (mocked model, no network)", () => {
     const CONFIRMATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const service = makeMockService();
     const mockConfirmations = {
-      cancelAction: vi.fn(async () => ({
+      cancelActionIdempotent: vi.fn(async () => ({
+        status: "CANCELLED" as const,
+        alreadyResolved: false,
         confirmation: {
           id: CONFIRMATION_ID,
           conversationId: "conv-1",
@@ -516,14 +518,18 @@ describe("Phase 3b agent loop (mocked model, no network)", () => {
     });
 
     expect(service.delete).not.toHaveBeenCalled();
-    expect(mockConfirmations.cancelAction).toHaveBeenCalledWith(
+    expect(mockConfirmations.cancelActionIdempotent).toHaveBeenCalledWith(
       baseOptions.userId,
       CONFIRMATION_ID,
       expect.any(Date),
     );
     expect(result.steps[0].toolCalls[0].result).toMatchObject({
       ok: true,
-      data: { status: "CANCELLED", confirmationId: CONFIRMATION_ID },
+      data: {
+        status: "CANCELLED",
+        alreadyResolved: false,
+        confirmationId: CONFIRMATION_ID,
+      },
     });
     expect(result.text).toMatch(/cancelled/i);
   });

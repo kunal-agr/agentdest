@@ -8,11 +8,11 @@
 
 | ID | Severity | Area | Status | Batch |
 |---|---|---|---|---|
-| QA-01 | High | Agent mode / Chat Send (`double-click` duplicates) | Open | A |
-| QA-04 | Medium | Classic mode / Quick Add `Add` (`double-click` duplicates) | Open | A |
-| QA-05 | Medium | Agent mode / `ConfirmationCard` Cancel triggers redundant `cancelPendingAction` | Open | A |
-| QA-07 | Low–Medium | Classic mode / `Delete task` confirmation (`double-click` duplicate `DELETE`) | Open | A |
-| QA-08 | Low–Medium | Agent mode / Outer `ToolCallCard` header stuck on `Waiting for confirmation` | Open | A |
+| QA-01 | High | Agent mode / Chat Send (`double-click` duplicates) | Fixed | A |
+| QA-04 | Medium | Classic mode / Quick Add `Add` (`double-click` duplicates) | Fixed | A |
+| QA-05 | Medium | Agent mode / `ConfirmationCard` Cancel triggers redundant `cancelPendingAction` | Fixed | A |
+| QA-07 | Low–Medium | Classic mode / `Delete task` confirmation (`double-click` duplicate `DELETE`) | Fixed | A |
+| QA-08 | Low–Medium | Agent mode / Outer `ToolCallCard` header stuck on `Waiting for confirmation` | Fixed | A |
 | QA-02 | High | Header / `ModeToggle` clipping at `360px` | Open | B |
 | QA-03 | High | Classic mode / `Create task` modal overflow at `360×400` | Open | B |
 | QA-06 | Medium | Classic & Agent / Mobile touch targets smaller than `44×44px` | Open | B |

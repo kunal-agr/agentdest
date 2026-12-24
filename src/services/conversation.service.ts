@@ -1,5 +1,5 @@
 import type { ConversationRow, MessageRow, MessageRunMetadata } from "@/db/schema";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import {
   conversationRepository,
   type ConversationRepository,
@@ -171,6 +171,9 @@ export function trimMessagesSafely<T extends { role: "user" | "assistant"; parts
   return window;
 }
 
+/** Slightly above /api/chat maxDuration (60s) so crashed requests self-heal without blocking retries. */
+export const CHAT_IN_FLIGHT_STALE_MS = 65_000;
+
 export class ConversationService {
   constructor(private readonly repo: ConversationRepository) {}
 
@@ -273,6 +276,28 @@ export class ConversationService {
       throw new NotFoundError("Conversation not found.");
     }
     return toMessageDto(inserted);
+  }
+
+  async appendUserMessageIfIdle(
+    userId: string,
+    conversationId: string,
+    parts: unknown[],
+    options?: { staleAfterMs?: number; now?: Date },
+  ): Promise<MessageDto> {
+    const validId = conversationIdSchema.parse(conversationId);
+    const result = await this.repo.appendUserMessageIfIdle(userId, validId, parts, {
+      staleAfterMs: options?.staleAfterMs ?? CHAT_IN_FLIGHT_STALE_MS,
+      now: options?.now ?? new Date(),
+    });
+    if (result.status === "not_found") {
+      throw new NotFoundError("Conversation not found.");
+    }
+    if (result.status === "busy") {
+      throw new ConflictError(
+        "A response is already in progress for this conversation. Please wait a moment and try again.",
+      );
+    }
+    return toMessageDto(result.message);
   }
 
   async appendAssistantMessage(

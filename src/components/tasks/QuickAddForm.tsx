@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { getFriendlyErrorMessage } from "@/lib/tasks-api";
+import { useSubmitGuard } from "@/lib/use-submit-guard";
 
 export interface QuickAddFormProps {
   onQuickAdd: (title: string) => Promise<void>;
@@ -12,8 +13,8 @@ export interface QuickAddFormProps {
 
 export function QuickAddForm({ onQuickAdd, onOpenFullCreate }: QuickAddFormProps) {
   const [title, setTitle] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isSubmitting: submitting, run } = useSubmitGuard();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,16 +24,15 @@ export function QuickAddForm({ onQuickAdd, onOpenFullCreate }: QuickAddFormProps
       return;
     }
 
-    setSubmitting(true);
-    setError(null);
-    try {
-      await onQuickAdd(trimmed);
-      setTitle("");
-    } catch (err) {
-      setError(getFriendlyErrorMessage(err, "Could not create task. Please try again."));
-    } finally {
-      setSubmitting(false);
-    }
+    await run(async () => {
+      setError(null);
+      try {
+        await onQuickAdd(trimmed);
+        setTitle("");
+      } catch (err) {
+        setError(getFriendlyErrorMessage(err, "Could not create task. Please try again."));
+      }
+    });
   }
 
   return (

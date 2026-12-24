@@ -5,6 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { getFriendlyErrorMessage, type TaskDto } from "@/lib/tasks-api";
+import { useSubmitGuard } from "@/lib/use-submit-guard";
 
 export interface DeleteConfirmDialogProps {
   task: TaskDto | null;
@@ -14,23 +15,22 @@ export interface DeleteConfirmDialogProps {
 
 export function DeleteConfirmDialog({ task, onClose, onConfirm }: DeleteConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isSubmitting: deleting, run } = useSubmitGuard();
 
   const open = task !== null;
 
   async function handleConfirm() {
     if (!task) return;
-    setDeleting(true);
-    setError(null);
-    try {
-      await onConfirm(task);
-      onClose();
-    } catch (err) {
-      setError(getFriendlyErrorMessage(err, "Could not delete task. Please try again."));
-    } finally {
-      setDeleting(false);
-    }
+    await run(async () => {
+      setError(null);
+      try {
+        await onConfirm(task);
+        onClose();
+      } catch (err) {
+        setError(getFriendlyErrorMessage(err, "Could not delete task. Please try again."));
+      }
+    });
   }
 
   function handleClose() {

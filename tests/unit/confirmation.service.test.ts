@@ -202,4 +202,50 @@ describe("ConfirmationService (unit)", () => {
     );
     await expect(service.cancelAction(USER_ID, CONF_ID, now)).rejects.toThrow(/expired/i);
   });
+
+  it("cancelActionIdempotent returns CANCELLED for newly/already cancelled, and explicit CONFIRMED/EXPIRED states", async () => {
+    const { repo, service } = makeMocks();
+    const now = new Date("2026-12-23T12:20:00.000Z");
+
+    // Newly cancelled
+    vi.mocked(repo.claimCancelled).mockResolvedValueOnce(
+      makeRow({ status: "CANCELLED", resolvedAt: now }),
+    );
+    const fresh = await service.cancelActionIdempotent(USER_ID, CONF_ID, now);
+    expect(fresh.status).toBe("CANCELLED");
+    expect(fresh.alreadyResolved).toBe(false);
+
+    // Already cancelled (idempotent)
+    vi.mocked(repo.findById).mockResolvedValueOnce(
+      makeRow({ status: "CANCELLED", resolvedAt: now }),
+    );
+    const again = await service.cancelActionIdempotent(USER_ID, CONF_ID, now);
+    expect(again.status).toBe("CANCELLED");
+    expect(again.alreadyResolved).toBe(true);
+
+    // Already confirmed
+    vi.mocked(repo.findById).mockResolvedValueOnce(
+      makeRow({ status: "CONFIRMED", resolvedAt: now }),
+    );
+    const confirmed = await service.cancelActionIdempotent(USER_ID, CONF_ID, now);
+    expect(confirmed.status).toBe("CONFIRMED");
+    expect(confirmed.alreadyResolved).toBe(true);
+
+    // Already expired (lazy)
+    vi.mocked(repo.findById).mockResolvedValueOnce(
+      makeRow({ status: "PENDING", expiresAt: new Date("2026-12-23T12:10:00.000Z") }),
+    );
+    vi.mocked(repo.markExpiredById).mockResolvedValueOnce(
+      makeRow({ status: "EXPIRED", resolvedAt: now }),
+    );
+    const expired = await service.cancelActionIdempotent(USER_ID, CONF_ID, now);
+    expect(expired.status).toBe("EXPIRED");
+    expect(expired.alreadyResolved).toBe(true);
+
+    // Missing throws NotFoundError
+    vi.mocked(repo.findById).mockResolvedValueOnce(null);
+    await expect(service.cancelActionIdempotent(USER_ID, CONF_ID, now)).rejects.toThrow(
+      NotFoundError,
+    );
+  });
 });

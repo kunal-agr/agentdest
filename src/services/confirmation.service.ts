@@ -43,6 +43,23 @@ export interface CancelActionResult {
   confirmation: ConfirmationDto;
 }
 
+export type CancelActionIdempotentResult =
+  | {
+      status: "CANCELLED";
+      alreadyResolved: boolean;
+      confirmation: ConfirmationDto;
+    }
+  | {
+      status: "CONFIRMED";
+      alreadyResolved: true;
+      confirmation: ConfirmationDto;
+    }
+  | {
+      status: "EXPIRED";
+      alreadyResolved: true;
+      confirmation: ConfirmationDto;
+    };
+
 function toConfirmationDto(row: PendingActionRow): ConfirmationDto {
   return {
     id: row.id,
@@ -270,6 +287,74 @@ export class ConfirmationService {
     }
 
     return { confirmation: outcome.confirmation };
+  }
+
+  /**
+   * Idempotent variant used by the cancelPendingAction agent tool (QA-05).
+   * Returns the resolved status instead of throwing ConflictError so the tool can return
+   * ok: true only for CANCELLED and distinct error codes for CONFIRMED/EXPIRED.
+   */
+  async cancelActionIdempotent(
+    userId: string,
+    rawId: string,
+    now: Date = new Date(),
+  ): Promise<CancelActionIdempotentResult> {
+    const id = confirmationIdSchema.parse(rawId);
+
+    const outcome = await this.repo.runInTransaction(async (tx) => {
+      const claimed = await this.repo.claimCancelled(userId, id, now, tx);
+      if (claimed) {
+        return {
+          status: "CANCELLED" as const,
+          alreadyResolved: false,
+          confirmation: toConfirmationDto(claimed),
+        };
+      }
+
+      const existing = await this.repo.findById(userId, id, tx);
+      if (!existing) {
+        return null;
+      }
+
+      if (existing.status === "PENDING" && existing.expiresAt.getTime() <= now.getTime()) {
+        const expired = await this.repo.markExpiredById(userId, id, now, tx);
+        return {
+          status: "EXPIRED" as const,
+          alreadyResolved: true as const,
+          confirmation: toConfirmationDto(
+            expired ?? { ...existing, status: "EXPIRED", resolvedAt: now },
+          ),
+        };
+      }
+
+      if (existing.status === "CANCELLED") {
+        return {
+          status: "CANCELLED" as const,
+          alreadyResolved: true as const,
+          confirmation: toConfirmationDto(existing),
+        };
+      }
+
+      if (existing.status === "CONFIRMED") {
+        return {
+          status: "CONFIRMED" as const,
+          alreadyResolved: true as const,
+          confirmation: toConfirmationDto(existing),
+        };
+      }
+
+      return {
+        status: "EXPIRED" as const,
+        alreadyResolved: true as const,
+        confirmation: toConfirmationDto(existing),
+      };
+    });
+
+    if (!outcome) {
+      throw new NotFoundError("Confirmation not found.");
+    }
+
+    return outcome;
   }
 }
 

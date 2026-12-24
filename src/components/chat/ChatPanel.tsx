@@ -40,6 +40,7 @@ import {
   type MessageDto,
   renameConversation,
 } from "@/lib/conversations-api";
+import { useSubmitGuard } from "@/lib/use-submit-guard";
 
 export const DAILY_LIMIT_MESSAGE =
   "You've reached your daily AI limit. You can keep managing tasks in Classic mode, or try again after your limit resets.";
@@ -284,23 +285,35 @@ function ConversationChat({
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
   const pendingFollowUpRef = useRef(false);
+  const lastSubmittedTextRef = useRef<string | null>(null);
   const clearErrorRef = useRef<() => void>(() => {});
+  const { isSubmitting, run: runSubmitGuard } = useSubmitGuard();
 
   const { messages, sendMessage, stop, regenerate, status, error, clearError } = useChat({
     transport: managedTransport.transport,
     messages: initialMessages,
     onFinish: () => {
       pendingFollowUpRef.current = false;
+      lastSubmittedTextRef.current = null;
     },
     onError: (err) => {
       const parsed = parseChatError(err);
       if (pendingFollowUpRef.current && parsed.code === "RATE_LIMITED") {
         // Card already shows the authoritative Confirmed/Cancelled state; avoid alarming errors on 429 follow-ups.
         pendingFollowUpRef.current = false;
+        lastSubmittedTextRef.current = null;
         queueMicrotask(() => clearErrorRef.current());
         return;
       }
       pendingFollowUpRef.current = false;
+      if (parsed.code === "CONFLICT" && lastSubmittedTextRef.current) {
+        // Preserve the user's typed text when a concurrent chat request is rejected with 409.
+        const savedText = lastSubmittedTextRef.current;
+        lastSubmittedTextRef.current = null;
+        setInput((prev) => (prev.length > 0 ? prev : savedText));
+        return;
+      }
+      lastSubmittedTextRef.current = null;
       if (parsed.code === "RATE_LIMITED" && parsed.reason === "DAILY_CAP") {
         onDailyCapReached({
           message: DAILY_LIMIT_MESSAGE,
@@ -414,23 +427,27 @@ function ConversationChat({
   async function handleSubmit(event?: FormEvent) {
     event?.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || isBusy || effectiveDailyCap) return;
-    clearError();
-    setSendError(null);
-    wasAtBottomRef.current = true;
-    scrollToBottom();
-    setInput("");
-    try {
-      await sendMessage({ text: trimmed });
-    } catch (err) {
-      // Preserve unsent text and surface a friendly client-side error with Retry.
-      setInput(trimmed);
-      const message =
-        err instanceof Error && err.message.trim().length > 0
-          ? parseChatError(err).message
-          : "Something went wrong while sending your message. Please try again.";
-      setSendError(message);
-    }
+    if (!trimmed || isBusy || isSubmitting || effectiveDailyCap) return;
+    await runSubmitGuard(async () => {
+      clearError();
+      setSendError(null);
+      wasAtBottomRef.current = true;
+      scrollToBottom();
+      lastSubmittedTextRef.current = trimmed;
+      setInput("");
+      try {
+        await sendMessage({ text: trimmed });
+      } catch (err) {
+        // Preserve unsent text and surface a friendly client-side error with Retry.
+        lastSubmittedTextRef.current = null;
+        setInput((prev) => (prev.length > 0 ? prev : trimmed));
+        const message =
+          err instanceof Error && err.message.trim().length > 0
+            ? parseChatError(err).message
+            : "Something went wrong while sending your message. Please try again.";
+        setSendError(message);
+      }
+    });
   }
 
   const handleConfirmationResolved = useCallback(
@@ -620,7 +637,7 @@ function ConversationChat({
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isBusy || Boolean(effectiveDailyCap)}
+            disabled={isBusy || isSubmitting || Boolean(effectiveDailyCap)}
             maxLength={4000}
             placeholder={
               effectiveDailyCap
@@ -645,7 +662,7 @@ function ConversationChat({
               type="submit"
               variant="primary"
               size="icon"
-              disabled={!input.trim() || Boolean(effectiveDailyCap)}
+              disabled={!input.trim() || isSubmitting || Boolean(effectiveDailyCap)}
               aria-label="Send message"
             >
               <Send className="h-4 w-4" aria-hidden="true" />

@@ -6,7 +6,10 @@ import {
   ConfirmationCard,
   type ConfirmationItemPreview,
 } from "@/components/chat/ConfirmationCard";
-import type { ConfirmationResolutionEvent } from "@/lib/confirmations-api";
+import type {
+  ConfirmationResolutionEvent,
+  ConfirmationStatus,
+} from "@/lib/confirmations-api";
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +20,7 @@ import {
   LoaderCircle,
   Plus,
   Trash2,
+  XCircle,
 } from "lucide-react";
 
 export type AnyToolUIPart = ToolUIPart | DynamicToolUIPart;
@@ -66,7 +70,14 @@ function formatJson(value: unknown): string {
 }
 
 interface ParsedToolOutcome {
-  status: "running" | "success" | "error" | "awaiting_confirmation";
+  status:
+    | "running"
+    | "success"
+    | "error"
+    | "awaiting_confirmation"
+    | "checking_confirmation"
+    | "cancelled"
+    | "expired";
   statusLabel: string;
   summary: string;
 }
@@ -189,7 +200,10 @@ function StatusGlyph({ status }: { status: ParsedToolOutcome["status"] }) {
   if (status === "error") {
     return <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />;
   }
-  if (status === "awaiting_confirmation") {
+  if (status === "cancelled") {
+    return <XCircle className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />;
+  }
+  if (status === "awaiting_confirmation" || status === "expired") {
     return <Clock className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />;
   }
   return <LoaderCircle className="h-3.5 w-3.5 animate-spin" strokeWidth={1.8} aria-hidden="true" />;
@@ -249,10 +263,40 @@ export function ToolCallCard({
   onConfirmationResolved,
 }: ToolCallCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [confirmationStatus, setConfirmationStatus] = useState<ConfirmationStatus | null>(null);
   const toolName = getToolName(part);
   const label = TOOL_LABELS[toolName] ?? toolName;
-  const outcome = getToolOutcome(part);
+  const baseOutcome = getToolOutcome(part);
   const confirmationPayload = extractConfirmationPayload(part);
+
+  let outcome: ParsedToolOutcome = baseOutcome;
+  if (confirmationPayload && baseOutcome.status === "awaiting_confirmation") {
+    if (confirmationStatus === null) {
+      outcome = {
+        ...baseOutcome,
+        status: "checking_confirmation",
+        statusLabel: "Checking…",
+      };
+    } else if (confirmationStatus === "CONFIRMED") {
+      outcome = {
+        ...baseOutcome,
+        status: "success",
+        statusLabel: "Confirmed",
+      };
+    } else if (confirmationStatus === "CANCELLED") {
+      outcome = {
+        ...baseOutcome,
+        status: "cancelled",
+        statusLabel: "Cancelled",
+      };
+    } else if (confirmationStatus === "EXPIRED") {
+      outcome = {
+        ...baseOutcome,
+        status: "expired",
+        statusLabel: "Expired",
+      };
+    }
+  }
 
   const hasDetails =
     part.input !== undefined ||
@@ -264,9 +308,13 @@ export function ToolCallCard({
       ? "text-success"
       : outcome.status === "error"
         ? "text-danger"
-        : outcome.status === "awaiting_confirmation"
-          ? "text-muted"
-          : "text-info";
+        : outcome.status === "expired"
+          ? "text-warning"
+          : outcome.status === "awaiting_confirmation" ||
+              outcome.status === "checking_confirmation" ||
+              outcome.status === "cancelled"
+            ? "text-muted"
+            : "text-info";
 
   return (
     <div className="rounded-[10px] border border-line bg-subtle p-3">
@@ -306,6 +354,7 @@ export function ToolCallCard({
             title={confirmationPayload.title}
             items={confirmationPayload.items}
             refreshKey={confirmationRefreshById?.[confirmationPayload.confirmationId] ?? 0}
+            onStatusChange={setConfirmationStatus}
             onResolved={onConfirmationResolved}
           />
         </div>
