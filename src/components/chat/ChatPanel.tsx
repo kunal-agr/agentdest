@@ -47,6 +47,44 @@ export const DAILY_LIMIT_MESSAGE =
 export const RATE_LIMIT_RETRY_COOLDOWN_SECONDS = 15;
 export const MUTATING_TOOL_ERROR_HINT =
   "Some task changes may have already completed. Please check Classic mode before sending again to avoid duplicates.";
+export const MAX_CACHED_CHAT_SLOTS = 5;
+
+export interface ChatSlotState {
+  key: number;
+  conversationId: string | undefined;
+  initialMessages: UIMessage[];
+  lastUsedAt: number;
+  inFlight: boolean;
+  hasCooldown: boolean;
+}
+
+/**
+ * Evicts the least-recently-used idle slots only when `slots.length > maxSlots`.
+ * Never evicts the active slot, an in-flight (submitted/streaming) slot, or a slot
+ * with an active rate-limit cooldown.
+ */
+export function evictIdleSlots(
+  slots: ChatSlotState[],
+  activeSlotKey: number,
+  maxSlots: number = MAX_CACHED_CHAT_SLOTS,
+): ChatSlotState[] {
+  if (slots.length <= maxSlots) return slots;
+
+  const evictable = slots
+    .filter((slot) => slot.key !== activeSlotKey && !slot.inFlight && !slot.hasCooldown)
+    .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+
+  const toRemove = new Set<number>();
+  let remaining = slots.length;
+  for (const candidate of evictable) {
+    if (remaining <= maxSlots) break;
+    toRemove.add(candidate.key);
+    remaining -= 1;
+  }
+
+  if (toRemove.size === 0) return slots;
+  return slots.filter((slot) => !toRemove.has(slot.key));
+}
 
 const MUTATING_TOOL_NAMES = new Set([
   "createTask",
@@ -279,30 +317,45 @@ function createChatTransport(options: {
 }
 
 interface ConversationChatProps {
+  slotKey: number;
   conversationId?: string;
   initialMessages: UIMessage[];
   timeZone: string;
   isVisible: boolean;
+  isActive: boolean;
   dailyCap: DailyCapState | null;
   onDailyCapReached: (state: DailyCapState) => void;
-  onConversationCreated: (id: string) => void;
+  onConversationCreated: (slotKey: number, id: string) => void;
+  onSlotStatusChange: (
+    slotKey: number,
+    state: { inFlight: boolean; hasCooldown: boolean },
+  ) => void;
   onTasksMutated: () => void;
 }
 
 function ConversationChat({
+  slotKey,
   conversationId,
   initialMessages,
   timeZone,
   isVisible,
+  isActive,
   dailyCap,
   onDailyCapReached,
   onConversationCreated,
+  onSlotStatusChange,
   onTasksMutated,
 }: ConversationChatProps) {
+  const handleCreated = useCallback(
+    (id: string) => {
+      onConversationCreated(slotKey, id);
+    },
+    [onConversationCreated, slotKey],
+  );
   const [managedTransport] = useState(() =>
     createChatTransport({
       initialConversationId: conversationId,
-      onConversationCreated,
+      onConversationCreated: handleCreated,
     }),
   );
   const [input, setInput] = useState("");
@@ -381,6 +434,12 @@ function ConversationChat({
   const wasAtBottomRef = useRef(true);
 
   const isBusy = status === "submitted" || status === "streaming";
+  const isSlotVisible = isVisible && isActive;
+
+  useEffect(() => {
+    onSlotStatusChange(slotKey, { inFlight: isBusy, hasCooldown: hasRetryCooldown });
+  }, [slotKey, isBusy, hasRetryCooldown, onSlotStatusChange]);
+
   const parsedError = error ? parseChatError(error) : null;
   const visibleError = parsedError ?? (sendError ? { message: sendError } : null);
   const isDailyCapError =
@@ -391,11 +450,12 @@ function ConversationChat({
       ? { message: DAILY_LIMIT_MESSAGE, resetAt: parsedError.resetAt }
       : null);
 
-  // Derive polite status announcements only from status transitions (never streaming tokens).
+  // Derive polite status announcements only for the active, visible slot.
   const confirmationRefreshById = collectConfirmationRefreshCounts(messages);
   const hasAssistantReply = messages.some((m) => m.role === "assistant");
-  const statusAnnouncement =
-    status === "submitted"
+  const statusAnnouncement = !isSlotVisible
+    ? ""
+    : status === "submitted"
       ? "AgentDest is working."
       : status === "ready" && hasAssistantReply
         ? "Response complete."
@@ -434,13 +494,13 @@ function ConversationChat({
     }
   }
 
-  // Auto-scroll to bottom on new content only when the user was already at the bottom.
+  // Auto-scroll to bottom on new content only when this slot is visible and user was at the bottom.
   useEffect(() => {
-    if (!shouldAutoScrollToBottom({ isVisible, wasAtBottom: wasAtBottomRef.current })) {
+    if (!shouldAutoScrollToBottom({ isVisible: isSlotVisible, wasAtBottom: wasAtBottomRef.current })) {
       return;
     }
     scrollToBottom();
-  }, [messages, status, isVisible]);
+  }, [messages, status, isSlotVisible]);
 
   // Resize textarea up to max 5 lines (CSS max-h-32 caps height).
   useEffect(() => {
@@ -463,7 +523,7 @@ function ConversationChat({
   async function handleSubmit(event?: FormEvent) {
     event?.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || isBusy || isSubmitting || effectiveDailyCap) return;
+    if (!isSlotVisible || !trimmed || isBusy || isSubmitting || effectiveDailyCap) return;
     await runSubmitGuard(async () => {
       clearError();
       setSendError(null);
@@ -513,7 +573,17 @@ function ConversationChat({
     : null;
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
+    <div
+      hidden={!isActive}
+      aria-hidden={!isActive}
+      inert={!isActive}
+      data-slot-active={isActive ? "true" : "false"}
+      className={
+        isActive
+          ? "mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-6"
+          : "hidden"
+      }
+    >
       <div className="sr-only" aria-live="polite">
         {statusAnnouncement}
       </div>
@@ -687,12 +757,12 @@ function ConversationChat({
             effectiveDailyCap ? "bg-subtle" : ""
           }`}
         >
-          <label htmlFor="agent-chat-input" className="sr-only">
+          <label htmlFor={`agent-chat-input-${slotKey}`} className="sr-only">
             Message AgentDest
           </label>
           <textarea
             ref={textareaRef}
-            id="agent-chat-input"
+            id={`agent-chat-input-${slotKey}`}
             rows={1}
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -737,12 +807,6 @@ function ConversationChat({
   );
 }
 
-interface ChatSlotState {
-  key: number;
-  conversationId: string | undefined;
-  initialMessages: UIMessage[];
-}
-
 export interface ChatPanelProps {
   timeZone: string;
   isVisible: boolean;
@@ -759,13 +823,19 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     revalidateOnFocus: false,
   });
 
-  // Per-user daily cap state lives above the keyed chat instance so New chat never clears it.
+  // Per-user daily cap state lives above all chat slots so New chat / switching never clears it.
   const [dailyCap, setDailyCap] = useState<DailyCapState | null>(null);
-  const [chatSlot, setChatSlot] = useState<ChatSlotState>({
-    key: 0,
-    conversationId: undefined,
-    initialMessages: [],
-  });
+  const [slots, setSlots] = useState<ChatSlotState[]>([
+    {
+      key: 0,
+      conversationId: undefined,
+      initialMessages: [],
+      lastUsedAt: 0,
+      inFlight: false,
+      hasCooldown: false,
+    },
+  ]);
+  const [activeSlotKey, setActiveSlotKey] = useState(0);
   const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(
     undefined,
   );
@@ -777,6 +847,18 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const loadSeqRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
+  const slotSeqRef = useRef(0);
+  const slotClockRef = useRef(0);
+  const activeSlotKeyRef = useRef(0);
+  const slotsRef = useRef<ChatSlotState[]>(slots);
+
+  useEffect(() => {
+    activeSlotKeyRef.current = activeSlotKey;
+  }, [activeSlotKey]);
+
+  useEffect(() => {
+    slotsRef.current = slots;
+  }, [slots]);
 
   const cancelPendingLoad = useCallback(() => {
     loadSeqRef.current += 1;
@@ -790,37 +872,133 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     };
   }, [cancelPendingLoad]);
 
+  const handleSlotStatusChange = useCallback(
+    (slotKey: number, state: { inFlight: boolean; hasCooldown: boolean }) => {
+      setSlots((prev) => {
+        let changed = false;
+        const next = prev.map((slot) => {
+          if (slot.key !== slotKey) return slot;
+          if (slot.inFlight === state.inFlight && slot.hasCooldown === state.hasCooldown) {
+            return slot;
+          }
+          changed = true;
+          return {
+            ...slot,
+            inFlight: state.inFlight,
+            hasCooldown: state.hasCooldown,
+          };
+        });
+        if (!changed) return prev;
+        return evictIdleSlots(next, activeSlotKeyRef.current, MAX_CACHED_CHAT_SLOTS);
+      });
+    },
+    [],
+  );
+
   const handleNewChat = useCallback(() => {
     cancelPendingLoad();
     setLoadingConversation(false);
     setLoadError(null);
     setSelectedConversationId(undefined);
-    setChatSlot((prev) => ({
-      key: prev.key + 1,
-      conversationId: undefined,
-      initialMessages: [],
-    }));
+
+    const currentActive = slotsRef.current.find((s) => s.key === activeSlotKeyRef.current);
+    if (currentActive && !currentActive.conversationId && !currentActive.inFlight) {
+      return;
+    }
+
+    slotSeqRef.current += 1;
+    slotClockRef.current += 1;
+    const newKey = slotSeqRef.current;
+    const usedAt = slotClockRef.current;
+
+    activeSlotKeyRef.current = newKey;
+    setActiveSlotKey(newKey);
+    setSlots((prev) => {
+      const next: ChatSlotState[] = [
+        ...prev,
+        {
+          key: newKey,
+          conversationId: undefined,
+          initialMessages: [],
+          lastUsedAt: usedAt,
+          inFlight: false,
+          hasCooldown: false,
+        },
+      ];
+      return evictIdleSlots(next, newKey, MAX_CACHED_CHAT_SLOTS);
+    });
   }, [cancelPendingLoad]);
 
   const handleSelectConversation = useCallback(
     async (id: string) => {
       cancelPendingLoad();
+      setLoadError(null);
+      setSelectedConversationId(id);
+
+      // Returning to a live slot shows its in-memory state immediately with NO DB refetch.
+      const existing = slotsRef.current.find((slot) => slot.conversationId === id);
+      if (existing) {
+        setLoadingConversation(false);
+        slotClockRef.current += 1;
+        const usedAt = slotClockRef.current;
+        activeSlotKeyRef.current = existing.key;
+        setActiveSlotKey(existing.key);
+        setSlots((prev) => {
+          const updated = prev.map((slot) =>
+            slot.key === existing.key ? { ...slot, lastUsedAt: usedAt } : slot,
+          );
+          return evictIdleSlots(updated, existing.key, MAX_CACHED_CHAT_SLOTS);
+        });
+        return;
+      }
+
       const seq = loadSeqRef.current;
       const controller = new AbortController();
       loadAbortRef.current = controller;
-
-      setSelectedConversationId(id);
       setLoadingConversation(true);
-      setLoadError(null);
 
       try {
         const conversation = await fetchConversation(id, controller.signal);
         if (seq !== loadSeqRef.current) return;
-        setChatSlot((prev) => ({
-          key: prev.key + 1,
-          conversationId: conversation.id,
-          initialMessages: toUIMessages(conversation.messages),
-        }));
+
+        slotSeqRef.current += 1;
+        slotClockRef.current += 1;
+        const newKey = slotSeqRef.current;
+        const usedAt = slotClockRef.current;
+
+        activeSlotKeyRef.current = newKey;
+        setActiveSlotKey(newKey);
+        setSlots((prev) => {
+          const alreadyAdded = prev.find((slot) => slot.conversationId === conversation.id);
+          if (alreadyAdded) {
+            return evictIdleSlots(
+              prev.map((slot) =>
+                slot.key === alreadyAdded.key ? { ...slot, lastUsedAt: usedAt } : slot,
+              ),
+              activeSlotKeyRef.current,
+              MAX_CACHED_CHAT_SLOTS,
+            );
+          }
+          const pruned = prev.filter(
+            (slot) =>
+              slot.key === newKey ||
+              Boolean(slot.conversationId) ||
+              slot.inFlight ||
+              slot.hasCooldown,
+          );
+          const next: ChatSlotState[] = [
+            ...pruned,
+            {
+              key: newKey,
+              conversationId: conversation.id,
+              initialMessages: toUIMessages(conversation.messages),
+              lastUsedAt: usedAt,
+              inFlight: false,
+              hasCooldown: false,
+            },
+          ];
+          return evictIdleSlots(next, newKey, MAX_CACHED_CHAT_SLOTS);
+        });
       } catch (err) {
         if (controller.signal.aborted || seq !== loadSeqRef.current) return;
         setLoadError({
@@ -841,9 +1019,16 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
   );
 
   const handleConversationCreated = useCallback(
-    (id: string) => {
-      // Update selected id WITHOUT changing chatSlot.key so the live stream continues uninterrupted.
-      setSelectedConversationId(id);
+    (slotKey: number, id: string) => {
+      // Bind conversationId on this specific slot WITHOUT changing its key so the stream continues.
+      setSlots((prev) =>
+        prev.map((slot) =>
+          slot.key === slotKey ? { ...slot, conversationId: id } : slot,
+        ),
+      );
+      if (slotKey === activeSlotKeyRef.current) {
+        setSelectedConversationId(id);
+      }
       void mutateConversations();
     },
     [mutateConversations],
@@ -861,6 +1046,32 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     async (conversation: ConversationDto) => {
       await deleteConversation(conversation.id);
       await mutateConversations();
+
+      // Remove any live slot for this conversation (unmounts & aborts any in-flight stream).
+      const remaining = slotsRef.current.filter(
+        (slot) => slot.conversationId !== conversation.id,
+      );
+      if (remaining.length === 0) {
+        slotSeqRef.current += 1;
+        slotClockRef.current += 1;
+        const freshKey = slotSeqRef.current;
+        activeSlotKeyRef.current = freshKey;
+        setActiveSlotKey(freshKey);
+        setSelectedConversationId(undefined);
+        setSlots([
+          {
+            key: freshKey,
+            conversationId: undefined,
+            initialMessages: [],
+            lastUsedAt: slotClockRef.current,
+            inFlight: false,
+            hasCooldown: false,
+          },
+        ]);
+        return;
+      }
+
+      setSlots(remaining);
       if (conversation.id === selectedConversationId) {
         handleNewChat();
       }
@@ -872,6 +1083,14 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     setDailyCap(state);
   }, []);
 
+  const inFlightConversationIds = new Set(
+    slots
+      .filter((slot) => slot.inFlight && slot.conversationId)
+      .map((slot) => slot.conversationId!),
+  );
+
+  const showOverlayState = loadingConversation || Boolean(loadError);
+
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <ConversationSidebar
@@ -879,6 +1098,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         isLoading={isListLoading}
         error={listError}
         selectedConversationId={selectedConversationId}
+        inFlightConversationIds={inFlightConversationIds}
         timeZone={timeZone}
         isDrawerOpen={isDrawerOpen}
         triggerRef={drawerTriggerRef}
@@ -947,19 +1167,24 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
               </div>
             </div>
           </div>
-        ) : (
+        ) : null}
+
+        {slots.map((slot) => (
           <ConversationChat
-            key={chatSlot.key}
-            conversationId={chatSlot.conversationId}
-            initialMessages={chatSlot.initialMessages}
+            key={slot.key}
+            slotKey={slot.key}
+            conversationId={slot.conversationId}
+            initialMessages={slot.initialMessages}
             timeZone={timeZone}
-            isVisible={isVisible}
+            isVisible={isVisible && !showOverlayState}
+            isActive={!showOverlayState && slot.key === activeSlotKey}
             dailyCap={dailyCap}
             onDailyCapReached={handleDailyCapReached}
             onConversationCreated={handleConversationCreated}
+            onSlotStatusChange={handleSlotStatusChange}
             onTasksMutated={onTasksMutated}
           />
-        )}
+        ))}
       </main>
 
       <DeleteConversationDialog

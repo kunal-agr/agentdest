@@ -279,14 +279,14 @@ describe("ConversationSidebar + ChatPanel (FR-CHAT-005, FR-CONV-001/002/007)", (
     // Loading already-persisted tool calls should not trigger redundant task list revalidation.
     expect(onTasksMutated).not.toHaveBeenCalled();
 
-    // Switch to B: A's messages must disappear cleanly.
+    // Switch to B: A's messages must be hidden (inert background slot) and never visible in B.
     await user.click(screen.getByRole("button", { name: /^Quarterly report planning/i }));
     expect(await screen.findByText("Review Q4 numbers")).toBeInTheDocument();
-    expect(screen.queryByText("add buy milk")).not.toBeInTheDocument();
-    expect(screen.queryByText("Added Buy milk to your tasks.")).not.toBeInTheDocument();
+    expect(screen.getByText("add buy milk")).not.toBeVisible();
+    expect(screen.getByText("Added Buy milk to your tasks.")).not.toBeVisible();
 
-    // Follow-up in B sends B's conversationId.
-    const input = screen.getByLabelText("Message AgentDest");
+    // Follow-up in B sends B's conversationId (role query selects only the visible, non-inert composer).
+    const input = screen.getByRole("textbox", { name: "Message AgentDest" });
     await user.type(input, "Move it to Friday{Enter}");
     expect(await screen.findByText("Sure, noted!")).toBeInTheDocument();
     expect(sentChatBodies).toHaveLength(1);
@@ -440,12 +440,15 @@ describe("ConversationSidebar + ChatPanel (FR-CHAT-005, FR-CONV-001/002/007)", (
       // Expected if stream was already aborted/cancelled on unmount.
     }
 
-    // Wait a tick and verify B is completely untouched.
+    // Wait a tick and verify B is completely untouched (A's late chunk stays in A's hidden inert slot).
     await waitFor(() => {
       expect(screen.getByText("Clean message in B")).toBeInTheDocument();
     });
-    expect(screen.queryByText(/LEAKED_FROM_A/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Starting A\.\.\./)).not.toBeInTheDocument();
+    const activeSlot = document.querySelector('[data-slot-active="true"]');
+    expect(activeSlot).not.toBeNull();
+    expect(activeSlot?.textContent).toContain("Clean message in B");
+    expect(activeSlot?.textContent).not.toContain("LEAKED_FROM_A");
+    expect(activeSlot?.textContent).not.toContain("Starting A...");
   });
 
   it("keeps daily-cap state active after clicking New chat", async () => {

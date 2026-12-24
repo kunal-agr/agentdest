@@ -25,7 +25,8 @@
 | QA-14 | Observation | Agent mode / Token usage and >5s responses on multi-step turns | Open | Later |
 | QA-15 | Low | Agent mode / Replayed tool-call parts lack `thoughtSignature` (AI SDK warning) | Open | Later |
 | QA-16 | Low–Medium | Agent mode / Provider HTTP `429` / `503` / timeout handling in chat | Fixed | D |
-| QA-17 | High | Agent mode / Switching conversations mid-stream drops prompt & response | Open | Later |
+| QA-17 | High | Agent mode / Switching conversations mid-stream aborts response | Fixed | Later |
+| QA-18 | Low | Agent mode / Crossing desktop↔mobile breakpoint resets view to empty New chat | Open | Later |
 | Brand wordmark | — | Header/title spelling (`AgentDest`) | Open | Ignored |
 | Next.js Dev badge | — | Floating dev-only `N` badge overlap at `360px` / `390px` | Open | Ignored |
 
@@ -185,9 +186,21 @@
   - Quota refund on provider failure via a `refunded_at` column on `chat_usage_events` (requires a production migration so per-minute counting still includes refunded events).
   - Multi-provider fallback (e.g., Gemini → OpenAI/Anthropic on `503`).
 
-### `QA-17` — High — Agent mode / Switching conversations mid-stream drops prompt & response
+### `QA-17` — High — Agent mode / Switching conversations mid-stream aborts response
+- **Batch:** Fixed (Option A — keep-alive multi-slot host)
+- **Root cause:** `ChatPanel` previously mounted a single `<ConversationChat key={chatSlot.key} />`, so switching conversations or clicking **New chat** unmounted it and called `managedTransport.dispose(); void stop();`, aborting `POST /api/chat` (`net::ERR_ABORTED`). Both dev and production builds behaved identically.
+- **Dev & prod reproduction note:** Across all four scenarios (existing chat sidebar switch, brand-new chat sidebar switch before first token, `New chat` switch, and page refresh mid-stream), the server **does** persist both the user message and the `"Response stopped before finishing."` assistant note. The real loss was the aborted SSE stream and incomplete answer.
+- **Fix:** Replaced the single `chatSlot` with a capped LRU multi-slot host (`MAX_CACHED_CHAT_SLOTS = 5`) in `src/components/chat/ChatPanel.tsx`:
+  - Inactive slots stay mounted with `hidden`, `aria-hidden="true"`, and `inert` (silent `aria-live`, no auto-scroll side effects, no focus stealing).
+  - Returning to a live slot shows its in-memory state immediately with **no DB refetch**.
+  - Never evicts the active slot, an in-flight (`submitted`/`streaming`) slot, or a slot with an active `PROVIDER_RATE_LIMITED` cooldown; finished slots are kept until the cap is exceeded.
+  - Added a subtle `Responding` spinner indicator in `ConversationSidebar` (desktop sidebar & mobile drawer).
+  - Accepted limitation: page refresh / tab close still aborts the stream (server persists `"Response stopped before finishing."`). Option B (server-detached streams) is deferred.
+
+### `QA-18` — Low — Agent mode / Crossing desktop↔mobile breakpoint resets view to empty New chat
 - **Batch:** Later (`Open`)
-- **Summary:** In Agent mode, sending a prompt and switching to another conversation (sidebar, mobile drawer, `New chat`) before the response arrives makes the prompt disappear and the response never shows.
+- **Summary:** Crossing the desktop↔mobile responsive breakpoint while a conversation is open resets the visible active view back to an empty **New chat** screen.
+- **Investigation note:** Neither `ChatPanel.tsx`, `ConversationSidebar.tsx`, nor `WorkspaceShell.tsx` has any `matchMedia` or `resize` listener that resets `selectedConversationId` or `slots`. So this is **not** the same lifecycle problem as `QA-17` (likely Chrome DevTools mobile emulation reloading the page). Left `Open` to verify with a plain window resize.
 
 ### Ignored / Notable Items
 - **Brand wordmark spelling (`Ignored`):** Header and page title show **`AgentDest`** (note whether intentional or a typo for `AgentDesk`).

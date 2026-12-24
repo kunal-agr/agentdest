@@ -3,6 +3,7 @@
 import {
   AlertCircle,
   Check,
+  LoaderCircle,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -30,6 +31,7 @@ export interface ConversationSidebarProps {
   isLoading: boolean;
   error: unknown;
   selectedConversationId?: string;
+  inFlightConversationIds?: ReadonlySet<string>;
   timeZone: string;
   isDrawerOpen: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -53,6 +55,7 @@ interface SidebarContentProps {
   isLoading: boolean;
   error: unknown;
   selectedConversationId?: string;
+  inFlightConversationIds?: ReadonlySet<string>;
   timeZone: string;
   showCloseButton: boolean;
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
@@ -69,6 +72,7 @@ function SidebarContent({
   isLoading,
   error,
   selectedConversationId,
+  inFlightConversationIds,
   timeZone,
   showCloseButton,
   closeButtonRef,
@@ -413,7 +417,12 @@ function SidebarContent({
                     >
                       {title}
                     </span>
-                    {relativeDate ? (
+                    {inFlightConversationIds?.has(conversation.id) ? (
+                      <LoaderCircle
+                        className="h-3.5 w-3.5 shrink-0 animate-spin text-muted"
+                        aria-label="Responding"
+                      />
+                    ) : relativeDate ? (
                       <span className="shrink-0 text-[11px] text-faint">{relativeDate}</span>
                     ) : null}
                   </button>
