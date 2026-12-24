@@ -70,10 +70,12 @@ todo-agent/
 │   │   ├── http.ts                   handleRoute(), mapErrorToResponse(), parseJsonBody()
 │   │   ├── logger.ts                 Structured JSON logger respecting LOG_LEVEL
 │   │   ├── rate-limit.ts             DB-backed RateLimiter & DrizzleRateLimitStore (advisory lock, cleanup)
+│   │   ├── speech-text.ts            Pure markdownToSpeechText stripper and chunkSpeechText (<=180 chars) for TTS (Phase 7a)
 │   │   ├── tasks-api.ts              Client fetch helpers for /api/tasks* and ApiError parsing (TaskDto without userId)
 │   │   ├── theme.ts                  Constant THEME_BOOTSTRAP_SCRIPT and safe localStorage theme helpers
 │   │   ├── trace-api.ts              Client fetch helper for GET /api/messages/:id/trace
-│   │   └── use-submit-guard.ts       Shared synchronous ref-based submit guard hook (QA-01, QA-04, QA-07)
+│   │   ├── use-submit-guard.ts       Shared synchronous ref-based submit guard hook (QA-01, QA-04, QA-07)
+│   │   └── voice-settings.ts         Cached localStorage voice settings (no autoSend) + en-IN/local-first voice ranking (Phase 7a)
 │   ├── agent/
 │   │   ├── context.ts                AgentContext { userId, conversationId?, now, timezone }
 │   │   ├── model.ts                  Provider factory (AI_PROVIDER, AI_MODEL); @ai-sdk/google only, 503 otherwise
@@ -106,7 +108,9 @@ todo-agent/
 │   │   │   ├── MarkdownMessage.tsx   Safe react-markdown renderer (no plugins, no img, http/https links only, no dangerouslySetInnerHTML)
 │   │   │   ├── ToolCallCard.tsx      Expandable tool card (running/completed/failed, renders ConfirmationCard for delete confirmations)
 │   │   │   ├── TracePanel.tsx        Collapsible per-message trace panel (plain-text JSON, 240-char truncate + Show more)
-│   │   │   └── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
+│   │   │   ├── VoiceSettingsPopover.tsx TTS settings popover (voice w/ online label, privacy line, speed, auto-read OFF) (Phase 7a)
+│   │   │   ├── scroll.ts             Pure auto-scroll helpers (isNearBottom, shouldAutoScrollToBottom)
+│   │   │   └── useSpeechSynthesis.ts Web Speech TTS hook (async voices, runId guard, StrictMode-safe, stop lifecycle) (Phase 7a)
 │   │   ├── tasks/
 │   │   │   ├── DeleteConfirmDialog.tsx  Cancel-first delete dialog (initial focus on Cancel)
 │   │   │   ├── QuickAddForm.tsx      Inline quick-add form preserving input on error
@@ -171,13 +175,17 @@ todo-agent/
 │       ├── conversation.service.test.ts Unit tests: title truncation, safe history window, incomplete tool stripping, NotFoundError
 │       ├── dates.test.ts             Unit tests for APP_TIMEZONE date helpers (incl. DST)
 │       ├── foundation.test.ts        Unit tests for env parsing, todoagent_dev guard, error mapping
+│       ├── qa17-background-streams.test.tsx  QA-17 LRU eviction, background streams, inert hidden slots, Classic/Agent toggle tests
 │       ├── render.tsx                Shared component-test render helper wrapped in <React.StrictMode>
 │       ├── setup.ts                  jest-dom matchers + jsdom matchMedia and <dialog> polyfills
+│       ├── speech-text.test.ts       Unit tests for markdownToSpeechText and chunkSpeechText (Phase 7a)
 │       ├── task-components.test.tsx  Component tests for TaskItem, DeleteConfirmDialog, TaskFilters, TaskWorkspace, ThemeToggle
 │       ├── task.service.test.ts      TaskService unit tests with mocked TaskRepository (incl. bulk limits, no userId)
 │       ├── tool-call-log.service.test.ts  Unit tests for ToolCallLogService (recordRun, grouping, NotFoundError, retention)
 │       ├── trace-panel.test.tsx      TracePanel tests (non-UUID hidden, lazy load, plain-text XSS safety, Show more, Retry)
-│       └── use-submit-guard.test.tsx Shared guard, rapid double-click (QuickAdd/Delete/ChatPanel), and 409 CONFLICT tests
+│       ├── use-speech-synthesis.test.tsx  StrictMode TTS hook & ChatPanel hidden-slot/unsupported tests (Phase 7a)
+│       ├── use-submit-guard.test.tsx Shared guard, rapid double-click (QuickAdd/Delete/ChatPanel), and 409 CONFLICT tests
+│       └── voice-settings.test.ts    Unit tests for voice-settings storage fallback, no autoSend, and en-IN/local ranking (Phase 7a)
 └── docs/
     ├── API.md                        REST API reference (TaskDto without userId, 401 UNAUTHORIZED)
     ├── ARCHITECTURE.md               Layers, normative folder structure, data model, flows, ADRs (#1-#10)
@@ -185,7 +193,7 @@ todo-agent/
     ├── DEPLOY.md                     Vercel + Supabase production deployment runbook, env vars, migrations, rollback
     ├── DESIGN.md                     UI design system, semantic color tokens, component specs
     ├── EVALS.md                      Manual eval guide, flags, case format, and 90% target pass rate
-    ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b, 6a & 6b complete)
+    ├── PHASES.md                     Build order and phase checklists (Phases 0–6b & 7a complete; 7b next)
     ├── PROGRESS.md                   Session memory: phase and checklist status
     ├── QA_REPORT.md                  Manual QA findings (2026-12-24), status table, batches, and not-tested list
     ├── REPO.md                       Session memory: folder structure and file guide (this file)

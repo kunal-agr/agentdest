@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Send,
   Square,
+  Volume2,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
@@ -25,6 +26,8 @@ import { MarkdownMessage } from "@/components/chat/MarkdownMessage";
 import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll";
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
 import { TracePanel } from "@/components/chat/TracePanel";
+import { useSpeechSynthesis } from "@/components/chat/useSpeechSynthesis";
+import { VoiceSettingsPopover } from "@/components/chat/VoiceSettingsPopover";
 import { Button } from "@/components/ui/Button";
 import {
   formatConfirmationFollowUpMessage,
@@ -40,6 +43,7 @@ import {
   type MessageDto,
   renameConversation,
 } from "@/lib/conversations-api";
+import { markdownToSpeechText } from "@/lib/speech-text";
 import { useSubmitGuard } from "@/lib/use-submit-guard";
 
 export const DAILY_LIMIT_MESSAGE =
@@ -331,6 +335,11 @@ interface ConversationChatProps {
     state: { inFlight: boolean; hasCooldown: boolean },
   ) => void;
   onTasksMutated: () => void;
+  speechSupported: boolean;
+  autoRead: boolean;
+  speakingMessageId: string | null;
+  onSpeak: (messageId: string, text: string) => void;
+  onStopSpeech: () => void;
 }
 
 function ConversationChat({
@@ -345,6 +354,11 @@ function ConversationChat({
   onConversationCreated,
   onSlotStatusChange,
   onTasksMutated,
+  speechSupported,
+  autoRead,
+  speakingMessageId,
+  onSpeak,
+  onStopSpeech,
 }: ConversationChatProps) {
   const handleCreated = useCallback(
     (id: string) => {
@@ -364,14 +378,33 @@ function ConversationChat({
   const pendingFollowUpRef = useRef(false);
   const lastSubmittedTextRef = useRef<string | null>(null);
   const clearErrorRef = useRef<() => void>(() => {});
+  const autoReadHandledIdsRef = useRef<Set<string>>(
+    new Set(initialMessages.filter((m) => m.role === "assistant").map((m) => m.id)),
+  );
+  const isSlotVisibleRef = useRef(isVisible && isActive);
+  const autoReadRef = useRef(autoRead);
+  const speechSupportedRef = useRef(speechSupported);
+  const onSpeakRef = useRef(onSpeak);
   const { isSubmitting, run: runSubmitGuard } = useSubmitGuard();
 
   const { messages, sendMessage, stop, regenerate, status, error, clearError } = useChat({
     transport: managedTransport.transport,
     messages: initialMessages,
-    onFinish: () => {
+    onFinish: ({ message }) => {
       pendingFollowUpRef.current = false;
       lastSubmittedTextRef.current = null;
+      if (message.role !== "assistant") return;
+      if (autoReadHandledIdsRef.current.has(message.id)) return;
+      autoReadHandledIdsRef.current.add(message.id);
+      if (!speechSupportedRef.current || !autoReadRef.current || !isSlotVisibleRef.current) {
+        return;
+      }
+      const assistantText = message.parts
+        .filter(isTextUIPart)
+        .map((part) => part.text)
+        .join("\n\n");
+      if (!markdownToSpeechText(assistantText)) return;
+      onSpeakRef.current(message.id, assistantText);
     },
     onError: (err) => {
       const parsed = parseChatError(err);
@@ -435,6 +468,13 @@ function ConversationChat({
 
   const isBusy = status === "submitted" || status === "streaming";
   const isSlotVisible = isVisible && isActive;
+
+  useEffect(() => {
+    isSlotVisibleRef.current = isSlotVisible;
+    autoReadRef.current = autoRead;
+    speechSupportedRef.current = speechSupported;
+    onSpeakRef.current = onSpeak;
+  }, [isSlotVisible, autoRead, speechSupported, onSpeak]);
 
   useEffect(() => {
     onSlotStatusChange(slotKey, { inFlight: isBusy, hasCooldown: hasRetryCooldown });
@@ -525,6 +565,7 @@ function ConversationChat({
     const trimmed = input.trim();
     if (!isSlotVisible || !trimmed || isBusy || isSubmitting || effectiveDailyCap) return;
     await runSubmitGuard(async () => {
+      onStopSpeech();
       clearError();
       setSendError(null);
       wasAtBottomRef.current = true;
@@ -639,10 +680,58 @@ function ConversationChat({
 
           const isLastMessage = message.id === messages[messages.length - 1]?.id;
           const showTrace = !(isBusy && isLastMessage);
+          const assistantText = message.parts
+            .filter(isTextUIPart)
+            .map((part) => part.text)
+            .join("\n\n");
+          const canSpeakText =
+            showTrace && markdownToSpeechText(assistantText).length > 0;
+          const isSpeakingThis = speakingMessageId === message.id;
 
           return (
             <div key={message.id} className="mr-auto w-full max-w-full space-y-2.5">
-              <div className="text-xs font-medium text-muted">AgentDest</div>
+              <div className="flex items-center gap-1.5">
+                <div className="text-xs font-medium text-muted">AgentDest</div>
+                {canSpeakText ? (
+                  <button
+                    type="button"
+                    disabled={!speechSupported}
+                    aria-label={
+                      !speechSupported
+                        ? "Read aloud isn't supported in this browser."
+                        : isSpeakingThis
+                          ? "Stop reading"
+                          : "Read reply aloud"
+                    }
+                    title={
+                      !speechSupported
+                        ? "Read aloud isn't supported in this browser."
+                        : isSpeakingThis
+                          ? "Stop reading"
+                          : "Read reply aloud"
+                    }
+                    onClick={() => {
+                      if (!speechSupported) return;
+                      if (isSpeakingThis) {
+                        onStopSpeech();
+                      } else {
+                        onSpeak(message.id, assistantText);
+                      }
+                    }}
+                    className={`inline-flex h-11 w-11 items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:text-faint sm:h-7 sm:w-7 ${
+                      isSpeakingThis
+                        ? "bg-subtle text-ink hover:bg-raised"
+                        : "text-muted hover:bg-subtle hover:text-ink"
+                    }`}
+                  >
+                    {isSpeakingThis ? (
+                      <Square className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
+              </div>
               {message.parts.map((part, index) => {
                 if (isTextUIPart(part)) {
                   if (!part.text) return null;
@@ -823,6 +912,16 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     revalidateOnFocus: false,
   });
 
+  const {
+    supported: speechSupported,
+    voices: speechVoices,
+    settings: voiceSettings,
+    speakingMessageId,
+    updateSettings: updateVoiceSettings,
+    speak: speakMessage,
+    stop: stopSpeech,
+  } = useSpeechSynthesis();
+
   // Per-user daily cap state lives above all chat slots so New chat / switching never clears it.
   const [dailyCap, setDailyCap] = useState<DailyCapState | null>(null);
   const [slots, setSlots] = useState<ChatSlotState[]>([
@@ -872,6 +971,17 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     };
   }, [cancelPendingLoad]);
 
+  // Stop speech when Agent mode is hidden or the active slot changes.
+  useEffect(() => {
+    if (!isVisible) {
+      stopSpeech();
+    }
+  }, [isVisible, stopSpeech]);
+
+  useEffect(() => {
+    stopSpeech();
+  }, [activeSlotKey, stopSpeech]);
+
   const handleSlotStatusChange = useCallback(
     (slotKey: number, state: { inFlight: boolean; hasCooldown: boolean }) => {
       setSlots((prev) => {
@@ -896,6 +1006,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
   );
 
   const handleNewChat = useCallback(() => {
+    stopSpeech();
     cancelPendingLoad();
     setLoadingConversation(false);
     setLoadError(null);
@@ -927,10 +1038,11 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
       ];
       return evictIdleSlots(next, newKey, MAX_CACHED_CHAT_SLOTS);
     });
-  }, [cancelPendingLoad]);
+  }, [cancelPendingLoad, stopSpeech]);
 
   const handleSelectConversation = useCallback(
     async (id: string) => {
+      stopSpeech();
       cancelPendingLoad();
       setLoadError(null);
       setSelectedConversationId(id);
@@ -1015,7 +1127,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         }
       }
     },
-    [cancelPendingLoad],
+    [cancelPendingLoad, stopSpeech],
   );
 
   const handleConversationCreated = useCallback(
@@ -1046,6 +1158,9 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
     async (conversation: ConversationDto) => {
       await deleteConversation(conversation.id);
       await mutateConversations();
+      if (conversation.id === selectedConversationId) {
+        stopSpeech();
+      }
 
       // Remove any live slot for this conversation (unmounts & aborts any in-flight stream).
       const remaining = slotsRef.current.filter(
@@ -1076,7 +1191,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         handleNewChat();
       }
     },
-    [mutateConversations, selectedConversationId, handleNewChat],
+    [mutateConversations, selectedConversationId, handleNewChat, stopSpeech],
   );
 
   const handleDailyCapReached = useCallback((state: DailyCapState) => {
@@ -1113,19 +1228,25 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <h1 className="sr-only">Agent Chat</h1>
 
-        {/* Mobile sidebar trigger bar */}
-        <div className="flex items-center border-b border-line bg-surface px-4 py-1.5 md:hidden">
+        {/* Mobile sidebar trigger + Voice settings bar */}
+        <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-1.5 md:justify-end md:border-b-0 md:bg-transparent md:px-6 md:pt-2 md:pb-0">
           <button
             ref={drawerTriggerRef}
             type="button"
             aria-label="Open conversations"
             aria-expanded={isDrawerOpen}
             onClick={() => setIsDrawerOpen(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-sm px-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle"
+            className="inline-flex h-10 items-center gap-2 rounded-sm px-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle md:hidden"
           >
             <PanelLeft className="h-[18px] w-[18px] text-muted" strokeWidth={1.8} aria-hidden="true" />
             <span>Conversations</span>
           </button>
+          <VoiceSettingsPopover
+            supported={speechSupported}
+            voices={speechVoices}
+            settings={voiceSettings}
+            onUpdateSettings={updateVoiceSettings}
+          />
         </div>
 
         {loadingConversation ? (
@@ -1183,6 +1304,11 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
             onConversationCreated={handleConversationCreated}
             onSlotStatusChange={handleSlotStatusChange}
             onTasksMutated={onTasksMutated}
+            speechSupported={speechSupported}
+            autoRead={voiceSettings.autoRead}
+            speakingMessageId={speakingMessageId}
+            onSpeak={speakMessage}
+            onStopSpeech={stopSpeech}
           />
         ))}
       </main>

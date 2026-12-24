@@ -233,16 +233,24 @@ Pick items from SRS section 4.9 (`FR-EXT`). `FR-EXT-001` (projects/tags) and `FR
 
 ## Phase 7: Voice
 
-**Goal:** speak to the assistant.
+**Goal:** browser-based voice output (7a) and mic input (7b) with zero paid services or backend changes.
 **Covers:** FR-VOICE-001 to 004.
 
-- [ ] VoiceButton using the browser speech recognition API; language setting (`en-IN`, `hi-IN`)
-- [ ] Transcript goes to the input box; auto-send is a setting (default off)
-- [ ] Optional speak-back toggle with speech synthesis
-- [ ] Unsupported-browser fallback
+### Phase 7a: Text-to-speech (complete)
+- [x] Pure `markdownToSpeechText` stripper and `chunkSpeechText` chunker (`src/lib/speech-text.ts`)
+- [x] Safe `localStorage` voice settings (`src/lib/voice-settings.ts`, `try/catch`, no `autoSend` field) with `en-IN` + local-first voice ranking
+- [x] `useSpeechSynthesis` hook lifted above QA-17 slots in `ChatPanel` (single queue, async `voiceschanged`, `runId` guard, StrictMode-safe, stop on send/switch/delete/hide/pagehide/unmount)
+- [x] `VoiceSettingsPopover` (Voice picker with `"online"` label for `localService === false`, privacy note, speed selector, auto-read default OFF) and per-message speaker button (44px mobile target, text parts only, disabled tooltip when unsupported)
+- [x] Unit & StrictMode component tests (`speech-text`, `voice-settings`, `use-speech-synthesis`, QA-17 hidden-slot suppression)
+
+### Phase 7b: Mic input (next)
+- [ ] `VoiceButton` using browser `SpeechRecognition` / `webkitSpeechRecognition`; language setting (`en-IN`, `hi-IN`)
+- [ ] Transcript only fills the chat input — no auto-send (user always reviews and presses Send)
+- [ ] One-time privacy notice before first mic use and plain-English error messages (`not-allowed`, `no-speech`, `network`, `aborted`)
+- [ ] Unsupported-browser fallback (disabled control with clear tooltip)
 - [ ] Manual test notes for Hinglish accuracy in README
 
-**Done when:** speaking a task instruction fills the chat input and works end to end in Chrome or Edge; unsupported browsers degrade gracefully.
+**Done when:** speaking a task instruction fills the chat input and works end to end in Chrome or Edge; assistant replies can be read aloud cleanly; unsupported browsers degrade gracefully.
 
 ---
 
