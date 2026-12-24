@@ -183,6 +183,7 @@ todo-agent/
     ├── EVALS.md                      Manual eval guide, flags, case format, and 90% target pass rate
     ├── PHASES.md                     Build order and phase checklists (Phases 0, 1a, 1b, 1.5, 2, 3a, 3b, 4, 5a, 5b, 6a & 6b complete)
     ├── PROGRESS.md                   Session memory: phase and checklist status
+    ├── QA_REPORT.md                  Manual QA findings (2026-12-24), status table, batches, and not-tested list
     ├── REPO.md                       Session memory: folder structure and file guide (this file)
     ├── SECURITY.md                   Threats, controls (T6 references AGENTS.md secrets rules), checklists
     ├── SRS.md                        Software Requirements Specification
