@@ -86,8 +86,11 @@ describe("system prompt (FR-AGENT-006, FR-SAFE-003, FR-SAFE-004)", () => {
     const prompt = buildSystemPrompt({ timeZone: "Asia/Kolkata" });
 
     expect(prompt).toMatch(/Hinglish/i);
-    expect(prompt).toMatch(/AM or PM/i);
-    expect(prompt).toContain("5 baje");
+    expect(prompt).toMatch(/AM\/PM/i);
+    expect(prompt).toContain("subah");
+    expect(prompt).toContain("shaam");
+    expect(prompt).toContain("kal 5 baje");
+    expect(prompt).toMatch(/before creating or updating the task, and do not guess/i);
   });
 
   it("includes tool usage, honesty, confirmation, and prompt-injection rules (no Phase 2 disclaimer)", () => {

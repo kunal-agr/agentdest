@@ -19,7 +19,7 @@ export function configureEvalDatabaseEnv(env: NodeJS.ProcessEnv = process.env): 
 }
 
 const TARGET_PASS_RATE = 0.9;
-const DEFAULT_THROTTLE_MS = 2000;
+export const DEFAULT_THROTTLE_MS = 3000;
 const MAX_RETRIES = 4;
 
 interface SeedTaskSpec {
@@ -58,13 +58,25 @@ interface EvalCase {
   estimatedCalls?: number;
 }
 
-interface CliOptions {
+export interface CliOptions {
   limit?: number;
   caseId?: string;
+  delayMs: number;
 }
 
-function parseCliArgs(argv: string[]): CliOptions {
-  const options: CliOptions = {};
+export function parseCliArgs(
+  argv: string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): CliOptions {
+  let delayMs = DEFAULT_THROTTLE_MS;
+  if (env.EVAL_DELAY_MS !== undefined) {
+    const envParsed = Number.parseInt(env.EVAL_DELAY_MS, 10);
+    if (Number.isFinite(envParsed) && envParsed >= 0) {
+      delayMs = envParsed;
+    }
+  }
+
+  const options: CliOptions = { delayMs };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--limit" && argv[i + 1]) {
@@ -75,6 +87,12 @@ function parseCliArgs(argv: string[]): CliOptions {
       i += 1;
     } else if (arg === "--case" && argv[i + 1]) {
       options.caseId = argv[i + 1];
+      i += 1;
+    } else if (arg === "--delay" && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[i + 1]!, 10);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        options.delayMs = parsed;
+      }
       i += 1;
     }
   }
@@ -97,19 +115,37 @@ function isRateLimitError(error: unknown): boolean {
   return /429|rate limit|quota|resource_exhausted/i.test(message);
 }
 
-async function runWithBackoff<T>(fn: () => Promise<T>): Promise<T> {
+export interface BackoffOptions {
+  maxRetries?: number;
+  baseDelayMs?: number;
+  sleepFn?: (ms: number) => Promise<void>;
+  onRetry?: (attempt: number, delayMs: number, error: unknown) => void;
+}
+
+export async function runWithBackoff<T>(
+  fn: (attempt: number) => Promise<T>,
+  options: BackoffOptions = {},
+): Promise<{ value: T; retries: number }> {
+  const maxRetries = options.maxRetries ?? MAX_RETRIES;
+  const baseDelayMs = options.baseDelayMs ?? 2000;
+  const sleepFn = options.sleepFn ?? sleep;
   let attempt = 0;
   while (true) {
     try {
-      return await fn();
+      const value = await fn(attempt);
+      return { value, retries: attempt };
     } catch (error) {
       attempt += 1;
-      if (!isRateLimitError(error) || attempt > MAX_RETRIES) {
+      if (!isRateLimitError(error) || attempt > maxRetries) {
         throw error;
       }
-      const delayMs = 2000 * 2 ** (attempt - 1);
-      console.log(`  [retry ${attempt}/${MAX_RETRIES}] rate limited; backing off ${delayMs}ms`);
-      await sleep(delayMs);
+      const delayMs = baseDelayMs * 2 ** (attempt - 1);
+      if (options.onRetry) {
+        options.onRetry(attempt, delayMs, error);
+      } else {
+        console.log(`  [retry ${attempt}/${maxRetries}] rate limited; backing off ${delayMs}ms`);
+      }
+      await sleepFn(delayMs);
     }
   }
 }
@@ -121,9 +157,12 @@ async function cleanupEvalUser(userId: string): Promise<void> {
   await db.delete(tasks).where(eq(tasks.userId, userId));
 }
 
-async function evaluateCase(evalCase: EvalCase, userId: string) {
+async function resetAndSeedCase(
+  evalCase: EvalCase,
+  userId: string,
+  now: Date,
+): Promise<Array<{ role: "user" | "assistant"; parts: unknown[] }>> {
   await cleanupEvalUser(userId);
-  const now = new Date();
 
   const seededTasks = [];
   for (const spec of evalCase.seedTasks) {
@@ -184,9 +223,17 @@ async function evaluateCase(evalCase: EvalCase, userId: string) {
     ];
   }
 
+  return historyMessages;
+}
+
+async function evaluateCase(evalCase: EvalCase, userId: string) {
+  const now = new Date();
   const model = getLanguageModel();
-  const result = await runWithBackoff(() =>
-    runAgentText({
+  // Reset and re-seed before every attempt (including 429 retries) so DB side effects
+  // from a failed attempt never leak into the retry or final DB assertions.
+  const { value: result, retries } = await runWithBackoff(async () => {
+    const historyMessages = await resetAndSeedCase(evalCase, userId, now);
+    return runAgentText({
       messages: [
         ...historyMessages,
         { role: "user", parts: [{ type: "text", text: evalCase.prompt }] },
@@ -196,8 +243,8 @@ async function evaluateCase(evalCase: EvalCase, userId: string) {
       requestId: `eval-${evalCase.id}`,
       now,
       maxSteps: evalCase.maxStepsOverride,
-    }),
-  );
+    });
+  });
 
   const reasons: string[] = [];
   const calledTools = result.toolCallLogs.map((entry) => entry.toolName);
@@ -305,6 +352,7 @@ async function evaluateCase(evalCase: EvalCase, userId: string) {
     passed: reasons.length === 0,
     reasons,
     steps: result.stepCount,
+    retries,
     inputTokens: result.metadata.inputTokens,
     outputTokens: result.metadata.outputTokens,
     totalTokens: result.metadata.totalTokens,
@@ -332,7 +380,7 @@ async function main() {
 
   const estimatedCalls = cases.reduce((sum, c) => sum + (c.estimatedCalls ?? 2), 0);
   console.log(
-    `Eval run: ${cases.length} case(s), estimated ~${estimatedCalls} model call(s). Target pass rate: ${Math.round(TARGET_PASS_RATE * 100)}%.`,
+    `Eval run: ${cases.length} case(s), estimated ~${estimatedCalls} model call(s), delay ${cli.delayMs}ms between cases. Target pass rate: ${Math.round(TARGET_PASS_RATE * 100)}%.`,
   );
 
   const evalUserId = "eval-runner-user";
@@ -344,6 +392,8 @@ async function main() {
 
   let passedCount = 0;
   let totalCalls = 0;
+  let totalRetries = 0;
+  const retriedCases: Array<{ id: string; retries: number }> = [];
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalTokens = 0;
@@ -354,19 +404,27 @@ async function main() {
       process.stdout.write(`[${i + 1}/${cases.length}] ${c.id} ... `);
       const outcome = await evaluateCase(c, evalUserId);
       totalCalls += outcome.steps;
+      totalRetries += outcome.retries;
+      if (outcome.retries > 0) {
+        retriedCases.push({ id: outcome.id, retries: outcome.retries });
+      }
       totalInputTokens += outcome.inputTokens;
       totalOutputTokens += outcome.outputTokens;
       totalTokens += outcome.totalTokens;
 
+      const retryLabel =
+        outcome.retries > 0
+          ? `, ${outcome.retries} ${outcome.retries === 1 ? "retry" : "retries"}`
+          : "";
       if (outcome.passed) {
         passedCount += 1;
-        console.log(`PASS (${outcome.steps} steps, ${outcome.totalTokens} tokens)`);
+        console.log(`PASS (${outcome.steps} steps, ${outcome.totalTokens} tokens${retryLabel})`);
       } else {
-        console.log(`FAIL (${outcome.reasons.join("; ")})`);
+        console.log(`FAIL (${outcome.reasons.join("; ")}${retryLabel})`);
       }
 
-      if (i < cases.length - 1) {
-        await sleep(DEFAULT_THROTTLE_MS);
+      if (i < cases.length - 1 && cli.delayMs > 0) {
+        await sleep(cli.delayMs);
       }
     }
   } finally {
@@ -378,6 +436,12 @@ async function main() {
   console.log("\n--- Eval Summary ---");
   console.log(`Passed: ${passedCount}/${cases.length} (${(passRate * 100).toFixed(1)}%)`);
   console.log(`Target: ${(TARGET_PASS_RATE * 100).toFixed(0)}%`);
+  if (retriedCases.length > 0) {
+    const breakdown = retriedCases.map((entry) => `${entry.id}: ${entry.retries}`).join(", ");
+    console.log(`Retries: ${totalRetries} total (${breakdown})`);
+  } else {
+    console.log("Retries: 0");
+  }
   console.log(
     `Cost:   ${totalCalls} model call(s), ${totalTokens} total tokens (in: ${totalInputTokens}, out: ${totalOutputTokens})`,
   );

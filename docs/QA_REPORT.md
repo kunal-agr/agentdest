@@ -23,6 +23,8 @@
 | QA-12 | Low | Classic mode / `Any date` does not restore `status=all` | Open | C |
 | QA-13 (non-UI) | Low | Agent mode / Text direction, 4100-char edge case, stale live region, StrictMode abort noise | Open | Later |
 | QA-14 | Observation | Agent mode / Token usage and >5s responses on multi-step turns | Open | Later |
+| QA-15 | Low | Agent mode / Replayed tool-call parts lack `thoughtSignature` (AI SDK warning) | Open | Later |
+| QA-16 | Low–Medium | Agent mode / Provider HTTP `429` handling in chat | Open | Later |
 | Brand wordmark | — | Header/title spelling (`AgentDest`) | Open | Ignored |
 | Next.js Dev badge | — | Floating dev-only `N` badge overlap at `360px` / `390px` | Open | Ignored |
 
@@ -154,6 +156,24 @@
     - Delete `QA-Bulk3` (list + confirm): **`9,035ms`**
     - Delete `QA-Bulk2`: **`6,061ms`**; reply `"no, don't delete"`: **`5,279ms`**
 - **Suspected area of code:** `src/agent/prompts.ts`, tool schemas under `src/agent/tools/`, and persisted history replay (`src/services/conversation.service.ts`).
+
+### `QA-15` — Low — Agent mode / Replayed tool-call parts lack `providerOptions.google.thoughtSignature`
+- **Batch:** Later (investigation note only; no code changed yet)
+- **Observation:** During multi-turn evals with Gemini, the AI SDK logs a warning that replayed tool-call parts lack `providerOptions.google.thoughtSignature`.
+- **Where persisted and replayed:**
+  - `src/agent/run-agent.ts` → `AssistantPartsCollector.record()` records `tool-input-available` as `{ type, toolCallId, state, input }` and drops `chunk.providerMetadata`.
+  - `src/db/schema.ts` → stored in `messages.parts` (`jsonb`).
+  - `src/services/conversation.service.ts` → `sanitizeMessagePartsForModel()` passes completed tool parts straight through (preserving extra keys present on stored parts).
+  - `src/agent/run-agent.ts` → `prepareAgentRun()` replays them via `convertToModelMessages(uiMessages)`.
+- **SDK availability:**
+  - `ai@7.1.18` exposes optional `providerMetadata?: ProviderMetadata` on the `tool-input-available` `UIMessageChunk` (`node_modules/ai/dist/parse-partial-json-BdNqfRQK.d.ts`).
+  - `@ai-sdk/google@4.0.148` includes `thoughtSignature` on candidate `functionCall` parts (`node_modules/@ai-sdk/google/dist/index.d.ts`) and reads `providerOptions.google.thoughtSignature` when converting tool calls back to Gemini requests (`dist/index.js`).
+- **What a fix would touch:** Capture `providerMetadata` in `AssistantPartsCollector.record()` (in `src/agent/run-agent.ts`), verify `convertToModelMessages()` forwards it as `providerOptions` (or map it to `callProviderMetadata` if required by v7), decide whether to strip it from client-facing responses, and note that synthetic `seedPendingDelete` history in `tests/evals/runner.ts` has no real signature.
+
+### `QA-16` — Low–Medium — Agent mode / Provider HTTP `429` handling in chat
+- **Batch:** Later
+- **Goal:** Check what the user actually sees in Agent mode when the Gemini API returns HTTP `429` (rate limit / quota exhausted) — distinct from our app's own `RATE_LIMITED` / `DAILY_CAP` `429`.
+- **Suspected area of code:** `src/agent/run-agent.ts` (`handleModelError` currently returns generic `FRIENDLY_PROVIDER_ERROR` for non-timeout errors) and `src/components/chat/ChatPanel.tsx`.
 
 ### Ignored / Notable Items
 - **Brand wordmark spelling (`Ignored`):** Header and page title show **`AgentDest`** (note whether intentional or a typo for `AgentDesk`).

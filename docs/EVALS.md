@@ -32,8 +32,8 @@ npm run eval
 ## Rate-Limit Throttling
 
 Because the Gemini free tier enforces RPM/RPD limits:
-- The runner pauses **2 seconds** between cases.
-- HTTP `429` / quota errors trigger exponential backoff retry (up to 4 retries: `2s`, `4s`, `8s`, `16s`).
+- The runner pauses **3 seconds** between cases by default (configurable via `--delay <ms>` or `EVAL_DELAY_MS`).
+- HTTP `429` / quota errors trigger exponential backoff retry (up to 4 retries: `2s`, `4s`, `8s`, `16s`). Each retry resets and re-seeds the test user's DB state before re-running the case, and retry counts are reported in the summary.
 
 ## Case Structure (`tests/evals/cases.json`)
 
