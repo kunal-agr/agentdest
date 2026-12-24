@@ -62,23 +62,35 @@ describe("POST /api/chat concurrency & abort recovery (QA-01)", () => {
   it("serializes concurrent requests for the same conversation and rejects the second with 409 CONFLICT without consecutive user messages", async () => {
     const conv = await conversationService.create(USER_ID, { title: "Concurrent test" });
 
+    // Hold the winning request's stream open until both POST calls have settled so
+    // the winner cannot persist its assistant message before the loser checks the lock.
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    let modelCalls = 0;
+
     mockGetLanguageModel.mockReturnValue(
       new MockLanguageModelV4({
-        doStream: async () => ({
-          stream: simulateReadableStream({
-            chunks: [
-              { type: "text-start", id: "t1" },
-              { type: "text-delta", id: "t1", delta: "First reply." },
-              { type: "text-end", id: "t1" },
-              {
-                type: "finish",
-                finishReason: { unified: "stop", raw: "stop" },
-                usage: emptyUsage,
+        doStream: async () => {
+          modelCalls += 1;
+          return {
+            stream: new ReadableStream({
+              async start(controller) {
+                controller.enqueue({ type: "text-start", id: "t1" });
+                controller.enqueue({ type: "text-delta", id: "t1", delta: "First reply." });
+                await streamGate;
+                controller.enqueue({ type: "text-end", id: "t1" });
+                controller.enqueue({
+                  type: "finish",
+                  finishReason: { unified: "stop", raw: "stop" },
+                  usage: emptyUsage,
+                });
+                controller.close();
               },
-            ],
-            chunkDelayInMs: 30,
-          }),
-        }),
+            }),
+          };
+        },
       }),
     );
 
@@ -92,14 +104,27 @@ describe("POST /api/chat concurrency & abort recovery (QA-01)", () => {
         }),
       });
 
-    const [res1, res2] = await Promise.all([POST(makeRequest("hello 1")), POST(makeRequest("hello 2"))]);
-    const statuses = [res1.status, res2.status].sort();
-    expect(statuses).toEqual([200, 409]);
+    let okRes!: Response;
+    try {
+      const [res1, res2] = await Promise.all([
+        POST(makeRequest("hello 1")),
+        POST(makeRequest("hello 2")),
+      ]);
+      const statuses = [res1.status, res2.status].sort();
+      expect(statuses).toEqual([200, 409]);
 
-    const okRes = res1.status === 200 ? res1 : res2;
-    const conflictRes = res1.status === 409 ? res1 : res2;
-    const conflictBody = (await conflictRes.json()) as { error?: { code?: string } };
-    expect(conflictBody.error?.code).toBe("CONFLICT");
+      okRes = res1.status === 200 ? res1 : res2;
+      const conflictRes = res1.status === 409 ? res1 : res2;
+      const conflictBody = (await conflictRes.json()) as { error?: { code?: string } };
+      expect(conflictBody.error?.code).toBe("CONFLICT");
+
+      // Loser must never invoke the model or insert a second user message while winner is in flight.
+      expect(modelCalls).toBe(1);
+      const inFlightRows = await conversationRepository.findMessages(USER_ID, conv.id);
+      expect(inFlightRows.map((m) => m.role)).toEqual(["user"]);
+    } finally {
+      releaseStream();
+    }
 
     // Drain the winning SSE stream so onFinish persists the assistant message.
     await okRes.text();
