@@ -39,6 +39,7 @@ export function TaskFormDialog({
 }: TaskFormDialogProps) {
   const isEdit = task !== null;
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const dueInputRef = useRef<HTMLInputElement>(null);
 
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
@@ -55,11 +56,15 @@ export function TaskFormDialog({
     const trimmedTitle = title.trim();
     let hasValidationError = false;
 
+    let firstInvalid: "title" | "due" | null = null;
+
     if (!trimmedTitle) {
       setTitleError("Title is required.");
+      firstInvalid = "title";
       hasValidationError = true;
     } else if (trimmedTitle.length > 200) {
       setTitleError("Title must be at most 200 characters.");
+      firstInvalid = "title";
       hasValidationError = true;
     } else {
       setTitleError(null);
@@ -70,6 +75,7 @@ export function TaskFormDialog({
       dueDateIso = dateTimeLocalToIso(dueLocal, timeZone);
       if (!dueDateIso) {
         setDueError("Enter a valid date and time.");
+        if (!firstInvalid) firstInvalid = "due";
         hasValidationError = true;
       } else {
         setDueError(null);
@@ -78,7 +84,14 @@ export function TaskFormDialog({
       setDueError(null);
     }
 
-    if (hasValidationError) return;
+    if (hasValidationError) {
+      if (firstInvalid === "title") {
+        titleInputRef.current?.focus();
+      } else if (firstInvalid === "due") {
+        dueInputRef.current?.focus();
+      }
+      return;
+    }
 
     setSubmitting(true);
     setFormError(null);
@@ -169,6 +182,7 @@ export function TaskFormDialog({
               maxLength={200}
               disabled={submitting}
               aria-invalid={titleError ? "true" : undefined}
+              aria-describedby={titleError ? "task-title-error" : undefined}
               onChange={(event) => {
                 setTitle(event.target.value);
                 if (titleError) setTitleError(null);
@@ -176,7 +190,11 @@ export function TaskFormDialog({
               placeholder="e.g. Send the revised proposal to Maya"
               className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink placeholder:text-faint hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
             />
-            {titleError ? <p className="text-xs font-medium text-danger">{titleError}</p> : null}
+            {titleError ? (
+              <p id="task-title-error" role="alert" className="text-xs font-medium text-danger">
+                {titleError}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -201,19 +219,27 @@ export function TaskFormDialog({
                 Due date &amp; time
               </label>
               <input
+                ref={dueInputRef}
                 id="task-due-field"
                 type="datetime-local"
                 value={dueLocal}
                 disabled={submitting}
                 aria-invalid={dueError ? "true" : undefined}
+                aria-describedby={dueError ? "task-due-error task-due-hint" : "task-due-hint"}
                 onChange={(event) => {
                   setDueLocal(event.target.value);
                   if (dueError) setDueError(null);
                 }}
-                className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+                className="min-h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 py-2 text-sm leading-normal text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
               />
-              <p className="text-[11px] text-muted">Timezone: {timeZone}</p>
-              {dueError ? <p className="text-xs font-medium text-danger">{dueError}</p> : null}
+              <p id="task-due-hint" className="text-[11px] text-muted">
+                Timezone: {timeZone}
+              </p>
+              {dueError ? (
+                <p id="task-due-error" role="alert" className="text-xs font-medium text-danger">
+                  {dueError}
+                </p>
+              ) : null}
             </div>
 
             <div className="min-w-0 space-y-1.5">
@@ -225,7 +251,7 @@ export function TaskFormDialog({
                 value={priority}
                 disabled={submitting}
                 onChange={(event) => setPriority(event.target.value as TaskPriority)}
-                className="h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 text-sm text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
+                className="min-h-11 w-full min-w-0 max-w-full rounded-sm border border-line bg-surface px-3 py-2 text-sm leading-normal text-ink hover:border-line-strong disabled:cursor-not-allowed disabled:bg-subtle disabled:text-faint"
               >
                 {PRIORITIES.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -237,7 +263,10 @@ export function TaskFormDialog({
           </div>
 
           {isEdit ? (
-            <div className="flex items-center gap-2.5 pt-1">
+            <label
+              htmlFor="task-completed-field"
+              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-sm px-1 py-1 sm:min-h-0"
+            >
               <input
                 id="task-completed-field"
                 type="checkbox"
@@ -246,10 +275,8 @@ export function TaskFormDialog({
                 onChange={(event) => setCompleted(event.target.checked)}
                 className="h-[18px] w-[18px] rounded-[5px] accent-[var(--primary)]"
               />
-              <label htmlFor="task-completed-field" className="text-sm text-ink">
-                Mark as completed
-              </label>
-            </div>
+              <span className="text-sm text-ink">Mark as completed</span>
+            </label>
           ) : null}
         </div>
 

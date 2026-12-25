@@ -12,6 +12,7 @@ import {
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel, DAILY_LIMIT_MESSAGE } from "@/components/chat/ChatPanel";
+import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import type { ConversationDto, ConversationWithMessagesDto } from "@/lib/conversations-api";
 import { formatRelativeDate } from "@/lib/dates";
 
@@ -733,5 +734,72 @@ describe("ConversationSidebar + ChatPanel (FR-CHAT-005, FR-CONV-001/002/007)", (
     await user.click(retryButton);
     expect(await screen.findByText("Recovered after retry.")).toBeInTheDocument();
     expect(chatCalls).toBe(2);
+  });
+
+  it("uses text-brand on the New chat icon so it stays visible in Orbit Planner Light mode", () => {
+    render(
+      <ConversationSidebar
+        conversations={[]}
+        isLoading={false}
+        error={null}
+        timeZone="Asia/Kolkata"
+        isDrawerOpen={false}
+        triggerRef={{ current: null }}
+        onCloseDrawer={vi.fn()}
+        onRetryList={vi.fn()}
+        onNewChat={vi.fn()}
+        onSelectConversation={vi.fn()}
+        onRenameConversation={vi.fn()}
+        onRequestDeleteConversation={vi.fn()}
+      />,
+    );
+
+    const newChatBtn = screen.getByRole("button", { name: "New chat" });
+    const icon = newChatBtn.querySelector("svg");
+    expect(icon).toHaveClass("text-brand");
+    expect(icon).not.toHaveClass("text-lime-ink");
+  });
+
+  it("traps Tab and Shift+Tab focus inside the mobile Conversations drawer", async () => {
+    const user = userEvent.setup();
+    const convA: ConversationDto = {
+      id: "conv-trap-1",
+      title: "Plan weekend trip",
+      createdAt: "2026-12-23T10:00:00.000Z",
+      updatedAt: "2026-12-23T10:00:00.000Z",
+    };
+    render(
+      <ConversationSidebar
+        conversations={[convA]}
+        isLoading={false}
+        error={null}
+        timeZone="Asia/Kolkata"
+        isDrawerOpen={true}
+        triggerRef={{ current: null }}
+        onCloseDrawer={vi.fn()}
+        onRetryList={vi.fn()}
+        onNewChat={vi.fn()}
+        onSelectConversation={vi.fn()}
+        onRenameConversation={vi.fn()}
+        onRequestDeleteConversation={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Conversations" });
+    const closeBtn = within(dialog).getByRole("button", { name: "Close conversations" });
+    const moreBtn = within(dialog).getByRole("button", {
+      name: /More options for Plan weekend trip/i,
+    });
+
+    closeBtn.focus();
+    expect(closeBtn).toHaveFocus();
+
+    // Shift+Tab from the first focusable control wraps to the last control inside the drawer.
+    await user.tab({ shift: true });
+    expect(moreBtn).toHaveFocus();
+
+    // Tab from the last focusable control wraps back to the first control inside the drawer.
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
   });
 });

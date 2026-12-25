@@ -26,7 +26,8 @@ todo-agent/
 │   ├── 0001_unknown_wither.sql       Phase 1.5: Auth.js tables, chat_usage_events, DROP DEFAULT on tasks.user_id
 │   ├── 0002_cute_terrax.sql          Phase 5a: message_role enum, conversations, messages (JSONB parts, ON DELETE CASCADE)
 │   ├── 0003_tiresome_betty_ross.sql  Phase 6a: pending_action_status enum, pending_actions (user_id, conversation_id, payload)
-│   └── 0004_lush_umar.sql            Phase 6b: tool_call_status enum, tool_call_logs (FK cascade), nullable messages.metadata jsonb
+│   ├── 0004_lush_umar.sql            Phase 6b: tool_call_status enum, tool_call_logs (FK cascade), nullable messages.metadata jsonb
+│   └── 0005_smart_the_hand.sql       Phase 8 security hardening: additive ALTER TYPE pending_action_status ADD VALUE 'STALE'
 ├── scripts/
 │   ├── agent-cli.ts                  CLI runner against todoagent_dev (--user <users.id>, full step trace & tokens)
 │   └── migrate-test.ts               Loads .env.local, guards against todoagent_dev, migrates DATABASE_URL_TEST

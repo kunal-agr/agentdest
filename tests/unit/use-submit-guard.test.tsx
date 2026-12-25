@@ -81,11 +81,11 @@ describe("useSubmitGuard (QA-01, QA-04, QA-07)", () => {
         }),
     );
 
-    render(<QuickAddForm onQuickAdd={onQuickAdd} onOpenFullCreate={vi.fn()} />);
-    const input = screen.getByLabelText("Quick add task");
+    render(<QuickAddForm timeZone="Asia/Kolkata" onQuickAdd={onQuickAdd} />);
+    const input = screen.getByLabelText("Task title");
     fireEvent.change(input, { target: { value: "Buy oats" } });
 
-    const addBtn = screen.getByRole("button", { name: "Add" });
+    const addBtn = screen.getByRole("button", { name: "Add task" });
     fireEvent.click(addBtn);
     fireEvent.click(addBtn);
 

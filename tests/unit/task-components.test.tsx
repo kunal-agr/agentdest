@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "./render";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "./render";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { DeleteConfirmDialog } from "@/components/tasks/DeleteConfirmDialog";
+import { QuickAddForm } from "@/components/tasks/QuickAddForm";
 import { TaskFilters } from "@/components/tasks/TaskFilters";
+import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import { TaskItem } from "@/components/tasks/TaskItem";
 import { TaskWorkspace } from "@/components/tasks/TaskWorkspace";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -200,15 +202,15 @@ describe("Phase 1b Classic UI components", () => {
     renderWithFreshSwr(<TaskWorkspace timeZone="Asia/Kolkata" />);
     expect(await screen.findByText(SAMPLE_TASK.title)).toBeInTheDocument();
 
-    const quickAdd = screen.getByLabelText("Quick add task");
+    const quickAdd = screen.getByLabelText("Task title");
     await user.type(quickAdd, "Buy milk");
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Add task" }));
     expect(await screen.findByText("Could not save task.")).toBeInTheDocument();
     expect(quickAdd).toHaveValue("Buy milk");
 
     await user.click(screen.getByRole("button", { name: "High" }));
     expect(await screen.findByText("No tasks match these filters.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await user.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
     expect(await screen.findByText(SAMPLE_TASK.title)).toBeInTheDocument();
   });
 
@@ -372,5 +374,121 @@ describe("Phase 1b Classic UI components", () => {
     await waitFor(() => {
       expect(alphaEntry?.signal?.aborted).toBe(true);
     });
+  });
+
+  it("TaskWorkspace shows 'Unable to load tasks' instead of '0 tasks' on initial load error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: "INTERNAL", message: "Boom" } }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    renderWithFreshSwr(<TaskWorkspace timeZone="Asia/Kolkata" />);
+    expect(await screen.findByText("Unable to load tasks")).toBeInTheDocument();
+    expect(screen.queryByText("0 tasks")).not.toBeInTheDocument();
+  });
+
+  it("TaskFormDialog links inline validation error via aria-describedby and focuses first invalid field", async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskFormDialog
+        open={true}
+        task={null}
+        timeZone="Asia/Kolkata"
+        onClose={vi.fn()}
+        onCreate={vi.fn()}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+
+    const titleInput = screen.getByLabelText(/Title/);
+    const errorMessage = await screen.findByText("Title is required.");
+    expect(errorMessage).toHaveAttribute("id", "task-title-error");
+    expect(titleInput).toHaveAttribute("aria-invalid", "true");
+    expect(titleInput).toHaveAttribute("aria-describedby", "task-title-error");
+    expect(titleInput).toHaveFocus();
+  });
+
+  it("QuickAddForm expands optional details inline without losing title or creating duplicates", async () => {
+    const user = userEvent.setup();
+    const onQuickAdd = vi.fn().mockResolvedValue(undefined);
+    render(<QuickAddForm timeZone="Asia/Kolkata" onQuickAdd={onQuickAdd} />);
+
+    const input = screen.getByLabelText("Task title");
+    await user.type(input, "Prepare launch deck");
+
+    const toggle = screen.getByRole("button", { name: /More details/i });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveValue("Prepare launch deck");
+
+    await user.type(screen.getByLabelText("Description"), "Include pricing slide");
+    await user.selectOptions(screen.getByLabelText("Priority"), "HIGH");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+
+    await waitFor(() => {
+      expect(onQuickAdd).toHaveBeenCalledTimes(1);
+      expect(onQuickAdd).toHaveBeenCalledWith({
+        title: "Prepare launch deck",
+        description: "Include pricing slide",
+        dueDate: null,
+        priority: "HIGH",
+      });
+    });
+
+    // Empty submit links error via aria-describedby
+    fireEvent.submit(input.closest("form")!);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAttribute("id", "quick-add-error");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", "quick-add-error");
+  });
+
+  it("TaskFilters shows active filter chips, mobile toggle panel, and Clear filters", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    render(
+      <TaskFilters
+        filters={{ ...DEFAULT_TASK_FILTERS, status: "pending", priority: "HIGH" }}
+        onChange={onChange}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Remove filter Status: Pending" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove filter Priority: High" })).toBeInTheDocument();
+
+    const filtersToggle = screen.getByRole("button", { name: /^Filters/i });
+    await user.click(filtersToggle);
+    expect(filtersToggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("mobile-filters-panel")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(onChange).toHaveBeenLastCalledWith(DEFAULT_TASK_FILTERS);
+  });
+
+  it("TaskFormDialog closes on Escape even when an input is focused", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <TaskFormDialog
+        open={true}
+        task={SAMPLE_TASK}
+        timeZone="Asia/Kolkata"
+        onClose={onClose}
+        onCreate={vi.fn()}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    const titleInput = screen.getByLabelText(/Title/);
+    expect(titleInput).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -65,6 +65,21 @@ export function Dialog({
     }
   }, [open, initialFocusRef]);
 
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
   return (
     <dialog
       ref={dialogRef}
@@ -79,7 +94,7 @@ export function Dialog({
           onClose();
         }
       }}
-      className={`m-0 max-h-[calc(100dvh-1rem)] w-full max-w-full overflow-hidden rounded-t-lg border border-line bg-raised p-0 text-ink shadow-[var(--shadow-dialog)] open:flex open:flex-col sm:m-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-lg ${maxWidthClass} max-sm:mt-auto max-sm:mb-0`}
+      className={`mx-2 my-0 max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-full overflow-hidden rounded-t-lg border border-line bg-raised p-0 text-ink shadow-[var(--shadow-dialog)] open:flex open:flex-col sm:m-auto sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:rounded-lg ${maxWidthClass} max-sm:mt-auto max-sm:mb-0`}
     >
       {open ? (
         padded ? (

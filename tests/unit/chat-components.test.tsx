@@ -508,4 +508,32 @@ describe("WorkspaceShell (FR-UI-008, FR-CHAT-003, persistent chat state)", () =>
     expect(screen.getByText("Hello agent")).toBeInTheDocument();
     expect(screen.getByText("Sure, I can help with that.")).toBeInTheDocument();
   });
+
+  it("fills and focuses the composer when clicking an empty-state example prompt without auto-sending", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/conversations")) {
+        return new Response(JSON.stringify({ conversations: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    render(<ChatPanel timeZone="Asia/Kolkata" isVisible={true} onTasksMutated={vi.fn()} />);
+
+    const promptButton = screen.getByRole("button", {
+      name: /Show my pending high priority tasks/i,
+    });
+    await user.click(promptButton);
+
+    const input = screen.getByLabelText("Message AgentDest");
+    expect(input).toHaveValue("Show my pending high priority tasks");
+    expect(input).toHaveFocus();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/chat")),
+    ).toBe(false);
+  });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, LoaderCircle } from "lucide-react";
 import { signIn } from "next-auth/react";
 
@@ -35,13 +36,18 @@ function GoogleBrandMark() {
 
 export interface LoginCardProps {
   initialError?: string | null;
+  showDemoLogin?: boolean;
 }
 
-export function LoginCard({ initialError = null }: LoginCardProps) {
+export function LoginCard({ initialError = null, showDemoLogin = false }: LoginCardProps) {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [lastAttempt, setLastAttempt] = useState<"google" | "demo">("google");
   const [error, setError] = useState<string | null>(initialError);
 
   async function handleGoogleSignIn() {
+    setLastAttempt("google");
     setError(null);
     setIsLoading(true);
     try {
@@ -52,13 +58,33 @@ export function LoginCard({ initialError = null }: LoginCardProps) {
     }
   }
 
+  async function handleDemoSignIn() {
+    setLastAttempt("demo");
+    setError(null);
+    setIsDemoLoading(true);
+    try {
+      const response = await fetch("/api/dev/demo-login", { method: "POST" });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(body?.error?.message ?? "Demo sign-in failed.");
+      }
+      router.push("/");
+      router.refresh();
+    } catch (err) {
+      setIsDemoLoading(false);
+      setError(err instanceof Error ? err.message : "Demo sign-in failed.");
+    }
+  }
+
   return (
     <div className="w-full max-w-[380px]">
       <h1 className="font-display text-3xl font-bold tracking-tight text-ink">
-        Make room for what matters.
+        Plan clearly. Get it done.
       </h1>
       <p className="mt-2.5 text-sm leading-6 text-muted">
-        Sign in with your Google account to manage tasks in one focused workspace.
+        Manage tasks yourself or let AgentDest help you take action.
       </p>
 
       {error && (
@@ -71,8 +97,8 @@ export function LoginCard({ initialError = null }: LoginCardProps) {
             <p>{error}</p>
             <button
               type="button"
-              onClick={handleGoogleSignIn}
-              disabled={isLoading}
+              onClick={lastAttempt === "demo" ? handleDemoSignIn : handleGoogleSignIn}
+              disabled={isLoading || isDemoLoading}
               className="mt-2 font-medium underline underline-offset-2 hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Try again
@@ -84,7 +110,7 @@ export function LoginCard({ initialError = null }: LoginCardProps) {
       <button
         type="button"
         onClick={handleGoogleSignIn}
-        disabled={isLoading}
+        disabled={isLoading || isDemoLoading}
         aria-busy={isLoading}
         className="mt-6 flex h-12 w-full items-center justify-center gap-3 rounded-[10px] border border-google-border bg-google-surface px-4 text-sm font-medium text-google-ink transition-colors duration-150 hover:opacity-95 active:opacity-90 disabled:cursor-not-allowed disabled:opacity-70"
       >
@@ -100,6 +126,25 @@ export function LoginCard({ initialError = null }: LoginCardProps) {
           </>
         )}
       </button>
+
+      {showDemoLogin && (
+        <button
+          type="button"
+          onClick={handleDemoSignIn}
+          disabled={isLoading || isDemoLoading}
+          aria-busy={isDemoLoading}
+          className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium text-ink transition-colors duration-150 hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          {isDemoLoading ? (
+            <>
+              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>Signing in as Demo User…</span>
+            </>
+          ) : (
+            <span>Continue as Demo User (local dev only)</span>
+          )}
+        </button>
+      )}
 
       <p className="mt-4 text-xs leading-5 text-muted">
         Demo app: please do not store sensitive, confidential, or regulated personal data in tasks

@@ -59,7 +59,7 @@ export function ModeToggle({ mode, onModeChange, disabled = false }: ModeToggleP
     <div
       role="group"
       aria-label="Workspace mode"
-      className="grid h-11 w-full max-w-[260px] grid-cols-2 gap-0.5 rounded-[10px] border border-line bg-subtle p-1 sm:h-10 sm:w-[220px] sm:gap-1"
+      className="grid h-11 w-full max-w-[280px] grid-cols-2 gap-0.5 rounded-[10px] border border-line bg-subtle p-1 sm:h-[42px] sm:w-[224px] sm:gap-1"
     >
       {SEGMENTS.map(({ value, label, Icon }) => {
         const selected = mode === value;
@@ -76,14 +76,14 @@ export function ModeToggle({ mode, onModeChange, disabled = false }: ModeToggleP
               }
             }}
             onKeyDown={(event) => handleKeyDown(event, value)}
-            className={`relative inline-flex h-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-xs px-1.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[var(--ease-ui)] before:absolute before:-inset-y-1.5 before:inset-x-0 disabled:cursor-not-allowed disabled:text-faint sm:gap-1.5 sm:px-2 sm:before:hidden ${
+            className={`relative inline-flex h-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-xs px-1.5 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-[var(--duration-normal)] ease-[var(--ease-ui)] before:absolute before:-inset-y-1.5 before:inset-x-0 disabled:cursor-not-allowed disabled:text-faint sm:gap-1.5 sm:px-2 sm:before:hidden ${
               selected
-                ? "border border-line bg-raised text-ink after:absolute after:right-1.5 after:bottom-0 after:left-1.5 after:h-[3px] after:rounded-full after:bg-lime sm:after:right-2 sm:after:left-2"
-                : "border border-transparent text-muted hover:text-ink"
+                ? "border border-line bg-surface text-brand shadow-panel"
+                : "border border-transparent text-muted hover:bg-raised hover:text-ink"
             }`}
           >
             <Icon
-              className={`h-3.5 w-3.5 shrink-0 ${selected ? "text-ink" : "text-muted"}`}
+              className={`h-3.5 w-3.5 shrink-0 ${selected ? "text-brand" : "text-muted"}`}
               strokeWidth={1.8}
               aria-hidden="true"
             />

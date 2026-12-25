@@ -23,7 +23,7 @@ const variantClasses: Record<ButtonVariant, string> = {
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: "h-9 px-3 text-xs font-medium rounded-sm gap-1.5",
+  sm: "min-h-11 px-3 text-xs font-medium rounded-sm gap-1.5 sm:h-9 sm:min-h-0",
   md: "h-10 min-h-[40px] px-4 text-sm font-medium rounded-sm gap-2",
   icon: "h-10 w-10 min-h-[40px] min-w-[40px] rounded-sm p-0",
 };
@@ -40,7 +40,7 @@ export function Button({
     <button
       ref={ref}
       type={type}
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-ui)] disabled:cursor-not-allowed ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-ui)] disabled:cursor-not-allowed ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
       {...props}
     />
   );

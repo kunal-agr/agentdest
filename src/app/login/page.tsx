@@ -43,7 +43,10 @@ export default async function LoginPage({
       </header>
 
       <main className="flex flex-1 items-center justify-center px-5 pb-16">
-        <LoginCard initialError={initialError} />
+        <LoginCard
+          initialError={initialError}
+          showDemoLogin={process.env.NODE_ENV === "development"}
+        />
       </main>
     </div>
   );

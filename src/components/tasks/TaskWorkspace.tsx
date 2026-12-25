@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { AlertCircle, X } from "lucide-react";
 import { DeleteConfirmDialog } from "@/components/tasks/DeleteConfirmDialog";
 import { QuickAddForm } from "@/components/tasks/QuickAddForm";
 import { TaskFilters } from "@/components/tasks/TaskFilters";
 import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import { TaskList } from "@/components/tasks/TaskList";
-import { Button } from "@/components/ui/Button";
 import {
   buildTasksUrl,
   completeTask,
@@ -110,10 +109,10 @@ export function TaskWorkspace({ timeZone, isVisible = true }: TaskWorkspaceProps
     setFormState((prev) => ({ ...prev, open: false }));
   }
 
-  async function handleQuickAdd(title: string) {
+  async function handleQuickAdd(payload: CreateTaskPayload) {
     setActionError(null);
-    await createTask({ title, priority: "MEDIUM" });
-    setStatusMessage(`Task "${title}" added.`);
+    await createTask(payload);
+    setStatusMessage(`Task "${payload.title}" added.`);
     await mutate();
   }
 
@@ -177,15 +176,13 @@ export function TaskWorkspace({ timeZone, isVisible = true }: TaskWorkspaceProps
             Tasks
           </h1>
           <p className="mt-1 text-sm text-muted">
-            {isLoading ? "Loading your tasks…" : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
-            {filtered ? " matching current filters" : ""}
+            {isLoading && !data
+              ? "Loading your tasks…"
+              : error && !data
+                ? "Unable to load tasks"
+                : `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}${filtered ? " matching current filters" : ""}`}
           </p>
         </div>
-
-        <Button variant="primary" onClick={openCreateDialog} className="hidden sm:inline-flex">
-          <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-          <span>New task</span>
-        </Button>
       </div>
 
       <div className="sr-only" aria-live="polite">
@@ -205,15 +202,15 @@ export function TaskWorkspace({ timeZone, isVisible = true }: TaskWorkspaceProps
             type="button"
             aria-label="Dismiss error"
             onClick={() => setActionError(null)}
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-surface hover:text-ink"
+            className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted hover:bg-surface hover:text-ink sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
           </button>
         </div>
       ) : null}
 
-      <section aria-label="Quick add" className="mb-6">
-        <QuickAddForm onQuickAdd={handleQuickAdd} onOpenFullCreate={openCreateDialog} />
+      <section aria-label="Add task" className="mb-6">
+        <QuickAddForm timeZone={timeZone} onQuickAdd={handleQuickAdd} />
       </section>
 
       <section aria-label="Task filters" className="mb-4">

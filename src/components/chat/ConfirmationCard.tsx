@@ -244,7 +244,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
   return (
     <section
       aria-label="Confirm deletion"
-      className={`rounded-[12px] border bg-surface p-4 ${borderClass}`}
+      className={`rounded-[13px] border bg-surface p-4 ${borderClass}`}
     >
       <div className="flex items-start gap-2.5">
         <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-danger-bg text-danger">

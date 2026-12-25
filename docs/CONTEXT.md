@@ -5,10 +5,22 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 7b (Mic input) complete; Phase 7 (Voice) complete — Phase 8 (Deployment) next
-- **Next step:** Start **Phase 8 (Deployment)** — start a new session with `hello boss` and confirm the Phase 8 checklist in `docs/PHASES.md` / `docs/DEPLOY.md` before making changes.
+- **Current phase:** 7b complete; confirmation snapshot hardening (`drizzle/0005_smart_the_hand.sql`) complete — **Phase 8 (Deployment)** next
+- **Next step:** Run production migration `0005_smart_the_hand.sql` manually **first** (verified-SSL Session pooler port `5432` per `docs/DEPLOY.md`), **then** push/deploy so Vercel serves the new code after `'STALE'` exists in production.
 
 ## What happened
+
+- Completed **Confirmation snapshot hardening & `STALE` rejection** (Phase 8 security review requested by user; no `.env*` files read; production not touched; `0005_smart_the_hand.sql` applied to `todoagent_dev` and `todoagent_test` only):
+  - Audited both delete-confirmation hardening points and verified `TaskService` / `userId` isolation across agent tools and REST routes (`GET/POST /api/confirmations/*`, `/api/tasks/*`, `/api/chat`). Confirmed atomic server-side 10-minute expiry (`expires_at > now`) was already enforced inside `claimConfirmed`.
+  - Added `"STALE"` to `pending_action_status` via single additive statement in `drizzle/0005_smart_the_hand.sql` (`ALTER TYPE "public"."pending_action_status" ADD VALUE 'STALE';` — does not use the new enum value in the same migration).
+  - Extended `pending_actions.payload` for new confirmations with `{ title, dueDate, completed, updatedAt }` (`src/db/schema.ts`, `src/validation/confirmation.schema.ts`, `delete-task.ts`, `bulk-delete-tasks.ts`). Bulk limit remains `MAX_BULK_ITEMS = 50`.
+  - Added `findByIdsForUpdate` in `src/repositories/task.repository.ts` (`ORDER BY id ASC FOR UPDATE` to prevent deadlocks between concurrent bulk ops), `getByIdsForUpdate` in `src/services/task.service.ts`, and `markStaleById` in `src/repositories/confirmation.repository.ts`.
+  - Updated `ConfirmationService.confirmAction()` (`src/services/confirmation.service.ts`) to lock target task row(s) inside the transaction, fail closed on missing/changed/legacy snapshots, return (not throw) `{ kind: "conflict", status: "STALE" }` so Postgres commits `STALE`, and throw `409 ConflictError` afterwards without calling `delete`/`bulkDelete`.
+  - Added `CONFIRMATION_STALE` to `src/agent/result.ts`, updated `src/agent/tools/cancel-pending-action.ts` (`ok: true` only for `CANCELLED`) and `src/agent/prompts.ts` (never say "cancelled" for `CONFIRMATION_STALE`).
+  - Added `STALE` card banner to `src/components/chat/ConfirmationCard.tsx`, `"Changed"` header to `src/components/chat/ToolCallCard.tsx`, and verified `onResolved` is never called on `STALE` (no misleading follow-up user message).
+  - Updated `docs/DEPLOY.md` (mandatory rollout order: migrate FIRST, then push/deploy; explicit honesty note that `sslmode=verify-full&sslrootcert=...` is untested against live production), `docs/SECURITY.md` (`T11`, §3 rule 4), and `docs/TECHNICAL_DEPTH.md`.
+  - Updated and added tests in `confirmation.service.test.ts`, `confirmations.test.ts`, `confirmation-card.test.tsx`, `tools.test.ts`, `task.service.test.ts`, and `tests/evals/runner.ts`.
+  - Verified passing: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (`224/226` in parallel; updated `tools.test.ts` and re-ran with `auth-and-rate-limit.test.tsx` → `28/28` passed), `npm run test:integration` twice (`10/10` files, `41/41` both runs on `todoagent_test`), and `npm run build` (clean Turbopack build).
 
 - Completed and manually verified **Phase 7b (Mic input / speech-to-text)** end to end (browser Web Speech API only, zero new dependencies, zero backend/DB/agent changes, no `.env*` files read, `next.config.ts` `Permissions-Policy: microphone=(self)` untouched, **no `autoSend`** — transcripts only fill the input and user always presses Send):
   - Added `src/components/chat/useSpeechRecognition.ts` (strict TypeScript interfaces, no `any`, `SpeechRecognition` / `webkitSpeechRecognition`, `runId` stale-callback guard, StrictMode-safe lifecycle, stops on `visibilitychange` hidden / `pagehide` / `beforeunload` / unmount, plain-English error messages for `not-allowed`, `service-not-allowed`, `no-speech`, `audio-capture`, `network`, and ignores `aborted`).

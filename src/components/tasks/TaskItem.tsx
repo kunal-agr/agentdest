@@ -26,8 +26,8 @@ export function TaskItem({
   const dueLabel = task.dueDate ? formatDueDate(task.dueDate, timeZone) : null;
 
   return (
-    <li className="group rounded-md border border-line bg-surface px-2.5 py-2.5 transition-[background-color,border-color] duration-150 ease-[var(--ease-ui)] hover:border-line-strong hover:bg-raised sm:px-3.5 sm:py-3">
-      <div className="flex items-start gap-2 sm:items-center sm:gap-3">
+    <li className="group rounded-md border border-line bg-surface px-2.5 py-2.5 transition-[background-color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-ui)] hover:border-line-strong hover:bg-raised active:bg-brand-soft/40 sm:px-3.5 sm:py-3">
+      <div className="grid grid-cols-[44px_1fr_auto] items-start gap-x-2 gap-y-2 sm:grid-cols-[40px_1fr_auto] sm:items-center sm:gap-x-3 sm:gap-y-1.5">
         <button
           type="button"
           role="checkbox"
@@ -39,7 +39,7 @@ export function TaskItem({
           }
           disabled={busy}
           onClick={() => onToggleComplete(task)}
-          className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed sm:h-10 sm:w-10"
+          className="col-start-1 row-start-1 inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed sm:row-span-2 sm:h-10 sm:w-10 sm:self-center"
         >
           <span
             className={`inline-flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border transition-[background-color,border-color] duration-150 ${
@@ -52,38 +52,40 @@ export function TaskItem({
           </span>
         </button>
 
-        <div className="min-w-0 flex-1 pt-2 sm:pt-0">
+        <div className="col-start-2 col-span-2 row-start-1 min-w-0 pt-1.5 sm:col-start-2 sm:col-span-1 sm:pt-0">
           <p
-            className={`truncate text-sm font-medium ${
+            className={`line-clamp-2 break-words text-sm font-medium leading-snug sm:truncate ${
               task.completed ? "text-muted line-through" : "text-ink"
             }`}
           >
             {task.title}
           </p>
           {task.description ? (
-            <p className="mt-0.5 line-clamp-1 text-xs text-muted">{task.description}</p>
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted sm:mt-0.5 sm:line-clamp-1">
+              {task.description}
+            </p>
           ) : null}
-
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
-            <PriorityBadge priority={task.priority} />
-
-            {dueLabel ? (
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                <span>{dueLabel}</span>
-              </span>
-            ) : null}
-
-            {overdue ? (
-              <span className="inline-flex items-center gap-1 font-medium text-overdue">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                <span>Overdue</span>
-              </span>
-            ) : null}
-          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 self-center text-xs text-muted sm:gap-x-3">
+          <PriorityBadge priority={task.priority} />
+
+          {dueLabel ? (
+            <span className="inline-flex items-center gap-1">
+              <Calendar className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              <span>{dueLabel}</span>
+            </span>
+          ) : null}
+
+          {overdue ? (
+            <span className="inline-flex items-center gap-1 font-medium text-overdue">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              <span>Overdue</span>
+            </span>
+          ) : null}
+        </div>
+
+        <div className="col-start-3 row-start-2 flex shrink-0 items-center gap-0.5 self-center sm:row-start-1 sm:row-span-2 sm:self-center">
           <button
             type="button"
             aria-label={`Edit "${task.title}"`}

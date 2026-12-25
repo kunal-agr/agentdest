@@ -105,7 +105,7 @@ function SidebarContent({
   useEffect(() => {
     if (!openMenuId) return;
 
-    function handlePointerDown(event: MouseEvent) {
+    function handlePointerDown(event: PointerEvent) {
       if (
         menuContainerRef.current &&
         !menuContainerRef.current.contains(event.target as Node)
@@ -114,9 +114,9 @@ function SidebarContent({
       }
     }
 
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [openMenuId]);
 
@@ -259,7 +259,7 @@ function SidebarContent({
           }}
           className="flex h-10 w-full items-center justify-center gap-2 rounded-sm border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors duration-150 hover:border-lime hover:bg-raised"
         >
-          <Plus className="h-4 w-4 text-lime-ink dark:text-lime" strokeWidth={1.8} aria-hidden="true" />
+          <Plus className="h-4 w-4 text-brand" strokeWidth={1.8} aria-hidden="true" />
           <span>New chat</span>
         </button>
       </div>
@@ -324,7 +324,7 @@ function SidebarContent({
                       <label htmlFor={`rename-conv-${conversation.id}`} className="sr-only">
                         Rename conversation
                       </label>
-                      <div className="flex items-center gap-1">
+                      <div className="space-y-1.5">
                         <input
                           ref={renameInputRef}
                           id={`rename-conv-${conversation.id}`}
@@ -346,25 +346,27 @@ function SidebarContent({
                           aria-describedby={
                             renameError ? `rename-error-${conversation.id}` : undefined
                           }
-                          className="h-9 min-w-0 flex-1 rounded-sm border border-line-strong bg-surface px-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-focus"
+                          className="h-9 w-full min-w-0 rounded-sm border border-line-strong bg-surface px-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-focus"
                         />
-                        <button
-                          type="submit"
-                          aria-label="Save title"
-                          disabled={renameSaving}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-ink transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:text-muted"
-                        >
-                          <Check className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Cancel rename"
-                          disabled={renameSaving}
-                          onClick={() => cancelRename(conversation.id)}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink disabled:cursor-not-allowed"
-                        >
-                          <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                        </button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            aria-label="Cancel rename"
+                            disabled={renameSaving}
+                            onClick={() => cancelRename(conversation.id)}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink disabled:cursor-not-allowed sm:h-8 sm:w-8"
+                          >
+                            <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="submit"
+                            aria-label="Save title"
+                            disabled={renameSaving}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-brand text-brand-ink transition-colors hover:bg-lime-hover disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted sm:h-8 sm:w-8"
+                          >
+                            <Check className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                       {renameError ? (
                         <p
@@ -384,14 +386,14 @@ function SidebarContent({
                 <li
                   key={conversation.id}
                   ref={isMenuOpen ? (el) => { menuContainerRef.current = el as unknown as HTMLDivElement | null; } : undefined}
-                  className={`group relative flex h-[44px] items-center rounded-[10px] transition-colors duration-150 ${
-                    isSelected ? "bg-raised" : "hover:bg-subtle"
+                  className={`group relative flex h-[44px] items-center rounded-[10px] transition-colors duration-[var(--duration-fast)] ${
+                    isSelected ? "bg-brand-soft" : "hover:bg-subtle"
                   }`}
                 >
                   {isSelected ? (
                     <span
                       aria-hidden="true"
-                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-lime"
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-brand"
                     />
                   ) : null}
 
@@ -446,7 +448,7 @@ function SidebarContent({
                     className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm text-muted transition-colors duration-150 hover:bg-subtle hover:text-ink ${
                       isMenuOpen || isSelected
                         ? "opacity-100"
-                        : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                        : "opacity-75 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
                     }`}
                   >
                     <MoreHorizontal
@@ -461,7 +463,7 @@ function SidebarContent({
                       role="menu"
                       aria-label={`Actions for ${title}`}
                       onKeyDown={(event) => handleMenuKeyDown(event, conversation.id)}
-                      className="absolute right-1 top-11 z-20 w-40 rounded-md border border-line bg-raised p-1 shadow-panel"
+                      className="absolute right-1 top-11 z-20 w-40 rounded-[13px] border border-line bg-raised p-1 shadow-[var(--shadow-popover)]"
                     >
                       <button
                         ref={(el) => {
@@ -505,6 +507,7 @@ function SidebarContent({
 export function ConversationSidebar(props: ConversationSidebarProps) {
   const { isDrawerOpen, onCloseDrawer, triggerRef } = props;
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const drawerPanelRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
 
   // Move focus into drawer when opened, and restore focus to trigger when closed.
@@ -518,14 +521,55 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
     }
   }, [isDrawerOpen, triggerRef]);
 
-  // Close mobile drawer on Escape.
+  // Close mobile drawer on Escape and trap Tab / Shift+Tab focus inside it.
   useEffect(() => {
     if (!isDrawerOpen) return;
+
+    const FOCUSABLE_SELECTOR = [
+      'a[href]',
+      'button:not([disabled])',
+      'input:not([disabled])',
+      'select:not([disabled])',
+      'textarea:not([disabled])',
+      '[tabindex]:not([tabindex="-1"])',
+    ].join(",");
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseDrawer();
+        return;
+      }
+
+      if (event.key === "Tab") {
+        const panel = drawerPanelRef.current;
+        if (!panel) return;
+        const focusable = Array.from(
+          panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter(
+          (el) =>
+            !el.hasAttribute("hidden") &&
+            el.getAttribute("aria-hidden") !== "true" &&
+            window.getComputedStyle(el).display !== "none" &&
+            window.getComputedStyle(el).visibility !== "hidden",
+        );
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+
+        if (event.shiftKey) {
+          if (!active || !panel.contains(active) || active === first) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!active || !panel.contains(active) || active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
@@ -559,7 +603,10 @@ export function ConversationSidebar(props: ConversationSidebarProps) {
             className="fixed inset-0 bg-[var(--overlay)]"
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex h-full w-[min(88vw,320px)] flex-col border-r border-line bg-surface shadow-panel">
+          <aside
+            ref={drawerPanelRef}
+            className="relative z-10 flex h-full w-[min(88vw,320px)] flex-col border-r border-line bg-surface shadow-panel"
+          >
             <SidebarContent
               {...props}
               showCloseButton={true}

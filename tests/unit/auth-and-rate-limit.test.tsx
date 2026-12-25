@@ -19,8 +19,15 @@ vi.mock("next-auth/react", () => ({
   signOut: (...args: unknown[]) => nextAuthSignOutMock(...args),
 }));
 
+const routerPushMock = vi.fn();
+const routerRefreshMock = vi.fn();
+
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => redirectMock(url),
+  useRouter: () => ({
+    push: routerPushMock,
+    refresh: routerRefreshMock,
+  }),
 }));
 
 import { LoginCard } from "@/components/auth/LoginCard";
@@ -123,7 +130,7 @@ describe("Phase 1.5 Auth, UI & RateLimiter (unit)", () => {
     nextAuthSignInMock.mockRejectedValueOnce(new Error("OAuth error"));
 
     render(<LoginCard initialError="Google sign-in couldn't be completed. Please try again." />);
-    expect(screen.getByRole("heading", { name: "Make room for what matters." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Plan clearly. Get it done." })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/couldn't be completed/i);
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -131,6 +138,34 @@ describe("Phase 1.5 Auth, UI & RateLimiter (unit)", () => {
       expect(nextAuthSignInMock).toHaveBeenCalledWith("google", { redirectTo: "/" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't connect/i);
+  });
+
+  it("LoginCard retries demo login (not Google OAuth) when Try again is clicked after a demo failure", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: "Demo login unavailable." } }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    render(<LoginCard showDemoLogin={true} />);
+    await user.click(screen.getByRole("button", { name: /Continue as Demo User/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Demo login unavailable.");
+    expect(fetchMock).toHaveBeenCalledWith("/api/dev/demo-login", { method: "POST" });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: "Still unavailable." } }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(nextAuthSignInMock).not.toHaveBeenCalled();
+    fetchMock.mockRestore();
   });
 
   it("FR-AUTH-004 / FR-AUTH-005: AccountMenu shows initials fallback, keyboard nav, and sign-out", async () => {

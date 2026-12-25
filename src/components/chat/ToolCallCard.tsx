@@ -323,7 +323,7 @@ export function ToolCallCard({
             : "text-info";
 
   return (
-    <div className="rounded-[10px] border border-line bg-subtle p-3">
+    <div className="rounded-[12px] border border-line bg-subtle p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
           <ToolGlyph toolName={toolName} />

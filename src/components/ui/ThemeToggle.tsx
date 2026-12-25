@@ -91,7 +91,7 @@ export function ThemeToggle() {
       <div
         role="group"
         aria-label="Theme preference"
-        className="hidden h-10 shrink-0 items-center rounded-[10px] border border-line bg-subtle p-1 sm:inline-flex"
+        className="hidden h-12 shrink-0 items-center rounded-[10px] border border-line bg-subtle p-1 sm:inline-flex lg:h-10"
       >
         {OPTIONS.map(({ value, label, Icon }) => {
           const active = preference === value;
@@ -103,7 +103,7 @@ export function ThemeToggle() {
               aria-pressed={active}
               title={label}
               onClick={() => handleSelect(value)}
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm transition-[background-color,color,border-color] duration-150 ease-[var(--ease-ui)] ${
+              className={`inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm transition-[background-color,color,border-color] duration-150 ease-[var(--ease-ui)] lg:h-8 lg:w-8 ${
                 active
                   ? "border border-line bg-raised text-ink"
                   : "border border-transparent text-muted hover:text-ink"

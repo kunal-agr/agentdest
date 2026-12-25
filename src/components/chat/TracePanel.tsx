@@ -40,7 +40,7 @@ function TruncatedPre({ label, value }: TruncatedPreProps) {
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="text-[11px] font-medium text-muted underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="inline-flex min-h-11 items-center rounded-sm px-2 text-[11px] font-medium text-muted underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:px-0"
           >
             {expanded ? "Show less" : "Show more"}
           </button>
@@ -154,7 +154,7 @@ export function TracePanel({ messageId }: TracePanelProps) {
         type="button"
         onClick={handleToggle}
         aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:px-1.5 sm:py-1"
       >
         {open ? (
           <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -180,7 +180,7 @@ export function TracePanel({ messageId }: TracePanelProps) {
               <button
                 type="button"
                 onClick={() => void loadTrace()}
-                className="rounded-sm border border-line bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="inline-flex min-h-11 items-center rounded-sm border border-line bg-surface px-3 text-[11px] font-medium text-ink hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:min-h-0 sm:px-2 sm:py-1"
               >
                 Retry
               </button>

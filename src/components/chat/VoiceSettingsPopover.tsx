@@ -50,7 +50,7 @@ export function VoiceSettingsPopover({
       }
     };
 
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       if (
         containerRef.current &&
         event.target instanceof Node &&
@@ -61,10 +61,10 @@ export function VoiceSettingsPopover({
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
     };
   }, [open]);
 
@@ -83,18 +83,28 @@ export function VoiceSettingsPopover({
         aria-haspopup="dialog"
         title="Voice settings"
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:h-9 sm:w-9"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:h-10 sm:w-10"
       >
         <SlidersHorizontal className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
       </button>
 
       {open ? (
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-labelledby={titleId}
-          className="absolute right-0 z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-line bg-raised p-4 shadow-panel"
-        >
+        <>
+          {/* Mobile / short-height backdrop for bottom-sheet presentation */}
+          <div
+            aria-hidden="true"
+            onClick={() => {
+              setOpen(false);
+              triggerRef.current?.focus();
+            }}
+            className="fixed inset-0 z-30 bg-[var(--overlay)] sm:hidden [@media(max-height:500px)]:block"
+          />
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-labelledby={titleId}
+            className="fixed inset-x-3 bottom-3 z-40 max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[13px] border border-line bg-raised p-4 shadow-[var(--shadow-popover)] sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-full sm:mb-2 sm:max-h-[calc(100dvh-7rem)] sm:w-72 [@media(max-height:500px)]:fixed [@media(max-height:500px)]:inset-x-auto [@media(max-height:500px)]:right-3 [@media(max-height:500px)]:bottom-3 [@media(max-height:500px)]:mb-0 [@media(max-height:500px)]:max-h-[calc(100dvh-1.5rem)] [@media(max-height:500px)]:w-[min(22rem,calc(100vw-1.5rem))]"
+          >
           <div className="flex items-center justify-between gap-2">
             <h2 id={titleId} className="text-sm font-semibold text-ink">
               Voice settings
@@ -106,7 +116,7 @@ export function VoiceSettingsPopover({
                 setOpen(false);
                 triggerRef.current?.focus();
               }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-muted transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             </button>
@@ -130,7 +140,7 @@ export function VoiceSettingsPopover({
                       voiceURI: event.target.value || null,
                     })
                   }
-                  className="h-10 w-full rounded-sm border border-line bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="min-h-10 w-full rounded-sm border border-line bg-surface px-2.5 py-2 text-xs leading-normal text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <option value="">Default (prefer local en-IN)</option>
                   {voices.map((voice) => (
@@ -158,7 +168,7 @@ export function VoiceSettingsPopover({
                       onUpdateSettings({ rate: parsed });
                     }
                   }}
-                  className="h-10 w-full rounded-sm border border-line bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="min-h-10 w-full rounded-sm border border-line bg-surface px-2.5 py-2 text-xs leading-normal text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {SPEECH_RATE_OPTIONS.map((rate) => (
                     <option key={rate} value={String(rate)}>
@@ -211,7 +221,8 @@ export function VoiceSettingsPopover({
               </p>
             </div>
           ) : null}
-        </div>
+          </div>
+        </>
       ) : null}
     </div>
   );

@@ -351,6 +351,7 @@ interface ConversationChatProps {
   onStopMic: () => void;
   onClearMicError: () => void;
   onRegisterMicTarget: (slotKey: number, handler: ((text: string) => void) | null) => void;
+  voiceSettingsSlot: React.ReactNode;
 }
 
 function ConversationChat({
@@ -378,6 +379,7 @@ function ConversationChat({
   onStopMic,
   onClearMicError,
   onRegisterMicTarget,
+  voiceSettingsSlot,
 }: ConversationChatProps) {
   const handleCreated = useCallback(
     (id: string) => {
@@ -679,22 +681,33 @@ function ConversationChat({
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-2.5 pb-4 sm:pr-3"
       >
         {messages.length === 0 ? (
-          <div className="my-auto flex flex-col items-start gap-3 py-10">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-line bg-subtle text-muted">
+          <div className="my-auto flex flex-col items-start gap-3 py-8 [@media(max-height:500px)]:my-0 [@media(max-height:500px)]:gap-1.5 [@media(max-height:500px)]:py-2">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-line bg-subtle text-muted [@media(max-height:500px)]:hidden">
               <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
             </span>
             <div>
-              <p className="font-display text-lg font-semibold text-ink">
+              <p className="font-display text-lg font-semibold text-ink [@media(max-height:500px)]:text-sm">
                 Tell AgentDest what you want to get done.
               </p>
-              <p className="mt-1 text-sm text-muted">
+              <p className="mt-1 text-sm text-muted [@media(max-height:500px)]:hidden">
                 You can write in English or Hinglish. Try one of these:
               </p>
             </div>
-            <ul className="space-y-1.5 text-sm text-muted">
+            <ul className="flex flex-wrap gap-2 text-sm text-muted [@media(max-height:500px)]:gap-1.5">
               {EXAMPLE_PROMPTS.map((prompt) => (
-                <li key={prompt} className="leading-relaxed">
-                  &ldquo;{prompt}&rdquo;
+                <li key={prompt}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (effectiveDailyCap || isBusy || isSubmitting) return;
+                      setInput(prompt);
+                      textareaRef.current?.focus();
+                    }}
+                    disabled={Boolean(effectiveDailyCap) || isBusy || isSubmitting}
+                    className="inline-flex min-h-11 cursor-pointer items-center rounded-sm border border-line bg-surface px-3 py-2 text-left text-sm leading-relaxed text-ink transition-colors hover:border-line-strong hover:bg-subtle disabled:cursor-not-allowed disabled:text-faint sm:min-h-0 sm:py-1.5 [@media(max-height:500px)]:min-h-8 [@media(max-height:500px)]:px-2 [@media(max-height:500px)]:py-1 [@media(max-height:500px)]:text-xs [@media(max-height:500px)]:leading-snug"
+                  >
+                    &ldquo;{prompt}&rdquo;
+                  </button>
                 </li>
               ))}
             </ul>
@@ -713,7 +726,7 @@ function ConversationChat({
             return (
               <div
                 key={message.id}
-                className="ml-auto max-w-[78%] rounded-[14px] rounded-br-xs border border-line bg-raised px-3.5 py-2.5 text-sm leading-[21px] whitespace-pre-wrap text-ink"
+                className="ml-auto max-w-[78%] rounded-[14px] bg-brand-soft px-3.5 py-2.5 text-sm leading-[22px] whitespace-pre-wrap text-ink"
               >
                 {text}
               </div>
@@ -898,7 +911,7 @@ function ConversationChat({
             <button
               type="button"
               onClick={onClearMicError}
-              className="shrink-0 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-sm px-2 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline sm:min-h-0 sm:px-0"
             >
               Dismiss
             </button>
@@ -916,7 +929,7 @@ function ConversationChat({
 
         <form
           onSubmit={(event) => void handleSubmit(event)}
-          className={`flex min-h-[56px] items-end gap-2 rounded-[14px] border border-line bg-surface p-2 focus-within:ring-2 focus-within:ring-focus ${
+          className={`flex min-h-[58px] flex-col gap-1.5 rounded-[14px] border border-line bg-surface p-2 focus-within:ring-2 focus-within:ring-focus sm:flex-row sm:items-end sm:gap-2 ${
             effectiveDailyCap ? "bg-subtle" : ""
           }`}
         >
@@ -937,37 +950,43 @@ function ConversationChat({
                 ? "Daily AI limit reached — switch to Classic mode to manage tasks."
                 : "Message AgentDest…"
             }
-            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:text-muted"
+            className={`max-h-32 min-h-[40px] w-full resize-none bg-transparent px-2 py-2 text-sm text-ink placeholder:text-faint focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed disabled:text-muted sm:flex-1 ${
+              input.length === 0 ? "overflow-y-hidden" : "overflow-y-auto"
+            }`}
           />
 
-          <VoiceButton
-            supported={micSupported}
-            listening={isSlotVisible && micListening}
-            disabled={isBusy || isSubmitting || Boolean(effectiveDailyCap)}
-            onClick={onMicClick}
-          />
+          <div className="flex shrink-0 items-center justify-end gap-1.5">
+            {voiceSettingsSlot}
 
-          {isBusy ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              onClick={() => void stop()}
-              aria-label="Stop generating"
-            >
-              <Square className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              variant="primary"
-              size="icon"
-              disabled={!input.trim() || isSubmitting || Boolean(effectiveDailyCap)}
-              aria-label="Send message"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          )}
+            <VoiceButton
+              supported={micSupported}
+              listening={isSlotVisible && micListening}
+              disabled={isBusy || isSubmitting || Boolean(effectiveDailyCap)}
+              onClick={onMicClick}
+            />
+
+            {isBusy ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={() => void stop()}
+                aria-label="Stop generating"
+              >
+                <Square className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="primary"
+                size="icon"
+                disabled={!input.trim() || isSubmitting || Boolean(effectiveDailyCap)}
+                aria-label="Send message"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         </form>
         <p className="mt-1.5 hidden text-center text-[11px] text-faint sm:block">
           Enter to send · Shift+Enter for new line
@@ -1365,29 +1384,26 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
         onRequestDeleteConversation={setDeletingConversation}
       />
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <main
+        aria-hidden={isDrawerOpen || undefined}
+        inert={isDrawerOpen || undefined}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
         <h1 className="sr-only">Agent Chat</h1>
 
-        {/* Mobile sidebar trigger + Voice settings bar */}
-        <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-1.5 md:justify-end md:border-b-0 md:bg-transparent md:px-6 md:pt-2 md:pb-0">
+        {/* Mobile sidebar trigger (desktop reclaims this row; Voice settings live in composer) */}
+        <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-1.5 md:hidden">
           <button
             ref={drawerTriggerRef}
             type="button"
             aria-label="Open conversations"
             aria-expanded={isDrawerOpen}
             onClick={() => setIsDrawerOpen(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-sm px-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle md:hidden"
+            className="inline-flex h-10 items-center gap-2 rounded-sm px-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle"
           >
             <PanelLeft className="h-[18px] w-[18px] text-muted" strokeWidth={1.8} aria-hidden="true" />
             <span>Conversations</span>
           </button>
-          <VoiceSettingsPopover
-            supported={speechSupported}
-            micSupported={micSupported}
-            voices={speechVoices}
-            settings={voiceSettings}
-            onUpdateSettings={updateVoiceSettings}
-          />
         </div>
 
         {loadingConversation ? (
@@ -1458,6 +1474,17 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
             onStopMic={stopMic}
             onClearMicError={clearMicError}
             onRegisterMicTarget={registerMicTarget}
+            voiceSettingsSlot={
+              slot.key === activeSlotKey && !showOverlayState ? (
+                <VoiceSettingsPopover
+                  supported={speechSupported}
+                  micSupported={micSupported}
+                  voices={speechVoices}
+                  settings={voiceSettings}
+                  onUpdateSettings={updateVoiceSettings}
+                />
+              ) : null
+            }
           />
         ))}
       </main>
