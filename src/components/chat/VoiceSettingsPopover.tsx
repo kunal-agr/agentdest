@@ -1,6 +1,6 @@
 "use client";
 
-import { SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, Square, Volume2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   RECOGNITION_LANGUAGES,
@@ -16,18 +16,26 @@ const RECOGNITION_LANGUAGE_LABELS: Record<RecognitionLanguage, string> = {
 
 export interface VoiceSettingsPopoverProps {
   supported: boolean;
+  voicesReady?: boolean;
   micSupported?: boolean;
   voices: SpeechSynthesisVoice[];
   settings: VoiceSettings;
+  isPreviewing?: boolean;
   onUpdateSettings: (patch: Partial<VoiceSettings>) => void;
+  onPreviewVoice?: (voiceURI?: string | null) => void;
+  onStopSpeech?: () => void;
 }
 
 export function VoiceSettingsPopover({
   supported,
+  voicesReady = true,
   micSupported = false,
   voices,
   settings,
+  isPreviewing = false,
   onUpdateSettings,
+  onPreviewVoice,
+  onStopSpeech,
 }: VoiceSettingsPopoverProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -128,32 +136,68 @@ export function VoiceSettingsPopover({
             </p>
           ) : (
             <div className="mt-3 space-y-3">
-              <div className="space-y-1">
-                <label htmlFor={voiceSelectId} className="block text-xs font-medium text-muted">
-                  Voice
-                </label>
-                <select
-                  id={voiceSelectId}
-                  value={savedVoiceValue}
-                  onChange={(event) =>
-                    onUpdateSettings({
-                      voiceURI: event.target.value || null,
-                    })
-                  }
-                  className="min-h-10 w-full rounded-sm border border-line bg-surface px-2.5 py-2 text-xs leading-normal text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              {voices.length === 0 ? (
+                <div
+                  role="status"
+                  className="rounded-sm border border-warning/40 bg-warning-bg px-3 py-2.5 text-xs leading-relaxed text-ink"
                 >
-                  <option value="">Default (prefer local en-IN)</option>
-                  {voices.map((voice) => (
-                    <option key={voice.voiceURI} value={voice.voiceURI}>
-                      {voice.name} ({voice.lang}
-                      {voice.localService === false ? ", online" : ""})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] leading-snug text-faint">
-                  Online voices send reply text to a speech service.
-                </p>
-              </div>
+                  {voicesReady
+                    ? "No Indian English (en-IN) or Hindi (hi-IN) voice is available in this browser. Read aloud is disabled instead of switching to a US or UK voice."
+                    : "Loading available en-IN and hi-IN voices…"}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label htmlFor={voiceSelectId} className="block text-xs font-medium text-muted">
+                    Voice (en-IN / hi-IN)
+                  </label>
+                  <select
+                    id={voiceSelectId}
+                    value={savedVoiceValue}
+                    onChange={(event) =>
+                      onUpdateSettings({
+                        voiceURI: event.target.value || null,
+                      })
+                    }
+                    className="min-h-10 w-full rounded-sm border border-line bg-surface px-2.5 py-2 text-xs leading-normal text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    <option value="">Default (prefer local en-IN)</option>
+                    {voices.map((voice) => (
+                      <option key={voice.voiceURI} value={voice.voiceURI}>
+                        {voice.name} ({voice.lang}
+                        {voice.localService === false ? ", online" : ""})
+                      </option>
+                    ))}
+                  </select>
+                  {onPreviewVoice ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPreviewing) {
+                          onStopSpeech?.();
+                        } else {
+                          onPreviewVoice(savedVoiceValue || null);
+                        }
+                      }}
+                      className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      {isPreviewing ? (
+                        <>
+                          <Square className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                          <span>Stop preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                          <span>Preview voice</span>
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+                  <p className="text-[11px] leading-snug text-faint">
+                    Only en-IN and hi-IN voices are shown. Online voices send reply text to a speech service.
+                  </p>
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label htmlFor={rateSelectId} className="block text-xs font-medium text-muted">
@@ -208,7 +252,7 @@ export function VoiceSettingsPopover({
                   const next = event.target.value === "hi-IN" ? "hi-IN" : "en-IN";
                   onUpdateSettings({ recognitionLang: next });
                 }}
-                className="h-10 w-full rounded-sm border border-line bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="min-h-10 w-full rounded-sm border border-line bg-surface px-2.5 py-2 text-xs leading-normal text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 {RECOGNITION_LANGUAGES.map((code) => (
                   <option key={code} value={code}>

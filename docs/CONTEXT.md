@@ -5,10 +5,21 @@ Update this file at the end of every session (`bye boss`).
 
 ## Current state
 
-- **Current phase:** 7b complete; confirmation snapshot hardening (`drizzle/0005_smart_the_hand.sql`) complete — **Phase 8 (Deployment)** next
-- **Next step:** Run production migration `0005_smart_the_hand.sql` manually **first** (verified-SSL Session pooler port `5432` per `docs/DEPLOY.md`), **then** push/deploy so Vercel serves the new code after `'STALE'` exists in production.
+- **Current phase:** 7b complete; confirmation snapshot hardening (`drizzle/0005_smart_the_hand.sql`) and Orbit Planner responsive UI/UX redesign (Batches 1–2) complete — **Phase 8 (Deployment)** next
+- **Next step:** Run production migration `0005_smart_the_hand.sql` manually **first** (verified-SSL Session pooler port `5432` per `docs/DEPLOY.md`), verify live production tablet/phone layout if desired, and optionally polish the minor `11px` clip on the 3rd empty-state prompt chip at `360×400` or tackle Batch 3 polish.
 
 ## What happened
+
+- Completed **Orbit Planner UI/UX audit & responsive redesign (Batches 1–2)** using `ui-ux-pro-max` and live 7-viewport in-app browser testing (`360×800`, `360×400`, `800×360`, `700×800`, `768×1024`, `1024×768`, `1440×900`, Light & Dark themes; left Batch 3 unchanged):
+  - Fixed Light-mode `New chat` `+` icon contrast (`text-lime-ink` → `text-brand`, `5.12:1` Light / `7.35:1` Dark; previously white-on-white `1.00:1`).
+  - Strengthened `--border-strong` for WCAG 2.2 AA 1.4.11 (`#87829e` Light `3.67:1`, `#7b7594` Dark `3.74:1`) and moved global `:focus-visible` inside `@layer base` so utility `focus-visible:outline-none` eliminates the double focus ring on the Agent composer `<textarea>`.
+  - Redesigned `TaskItem` (`src/components/tasks/TaskItem.tsx`) into a single-DOM-node 3-column CSS Grid placing `Edit`/`Delete` (`44×44px`) on the bottom metadata row below `640px` (title width `141px` → `239px`) while keeping titles locked in `sm:col-start-2` on `>=640px`.
+  - Unified Classic task entry in `QuickAddForm.tsx` / `TaskWorkspace.tsx`: one primary `Add task` button + inline `More details` / `Fewer details` expansion (Description, Due date & time, Priority) preserving typed title without creating duplicates; removed separate header `New task` button.
+  - Redesigned `TaskFilters.tsx` with zero horizontal scrolling: labeled wrapped groups (`STATUS`, `PRIORITY`, `DUE`) on `>=768px`, active removable chips + collapsible `Filters` panel on `<768px`, hidden native WebKit search clear icon (single `×`), and centered `<select>` vertical alignment (`py-2 leading-normal`).
+  - Moved `VoiceSettingsPopover.tsx` into the bottom composer toolbar (reclaiming the top bar on `>=768px`), presenting as a height-safe bottom/corner sheet on `<640px` or `max-height: 500px` (`bottom=348/360` at `800×360`, `388/400` at `360×400`), plus stacked full-width mobile composer eliminating empty-state placeholder wrap/micro-scrollbar.
+  - Fixed `Dialog.tsx` (`Escape` closes Edit/Create modals from focused inputs, symmetric `8px` mobile inset), `TaskFormDialog.tsx` / `QuickAddForm.tsx` (`aria-invalid`/`aria-describedby` + focus first invalid field), `TaskWorkspace.tsx` (`"Unable to load tasks"` instead of `"0 tasks"` on initial error), `LoginCard.tsx` (`Try again` retries matching demo vs Google attempt), `ConversationSidebar.tsx` (mobile drawer `Tab`/`Shift+Tab` trap with `inert` background, 2-row inline Rename, `⋯` visible on `<1024px`), `pointerdown` outside-click dismissal, and `>=44px` mobile touch targets.
+  - Added regression tests across `auth-and-rate-limit.test.tsx`, `task-components.test.tsx`, `chat-components.test.tsx`, and `conversation-sidebar.test.tsx`.
+  - Verified passing: `npx eslint src tests` (`0` errors, `0` warnings; pre-existing `require()` errors remain inside `.agents/skills/**`), `npm run typecheck` (`0` errors), targeted component suites (`39/39`), and `npm run build` (`exit 0`). Live 7-viewport re-audit passed all checks except one minor `11px` clip on the 3rd empty-state prompt chip at `360×400`.
 
 - Completed **Confirmation snapshot hardening & `STALE` rejection** (Phase 8 security review requested by user; no `.env*` files read; production not touched; `0005_smart_the_hand.sql` applied to `todoagent_dev` and `todoagent_test` only):
   - Audited both delete-confirmation hardening points and verified `TaskService` / `userId` isolation across agent tools and REST routes (`GET/POST /api/confirmations/*`, `/api/tasks/*`, `/api/chat`). Confirmed atomic server-side 10-minute expiry (`expires_at > now`) was already enforced inside `claimConfirmed`.

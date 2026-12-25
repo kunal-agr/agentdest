@@ -28,7 +28,10 @@ import { isNearBottom, shouldAutoScrollToBottom } from "@/components/chat/scroll
 import { ToolCallCard } from "@/components/chat/ToolCallCard";
 import { TracePanel } from "@/components/chat/TracePanel";
 import { useSpeechRecognition } from "@/components/chat/useSpeechRecognition";
-import { useSpeechSynthesis } from "@/components/chat/useSpeechSynthesis";
+import {
+  useSpeechSynthesis,
+  VOICE_PREVIEW_MESSAGE_ID,
+} from "@/components/chat/useSpeechSynthesis";
 import { VoiceButton } from "@/components/chat/VoiceButton";
 import { VoiceSettingsPopover } from "@/components/chat/VoiceSettingsPopover";
 import { Button } from "@/components/ui/Button";
@@ -339,6 +342,7 @@ interface ConversationChatProps {
   ) => void;
   onTasksMutated: () => void;
   speechSupported: boolean;
+  hasSpeechVoice: boolean;
   autoRead: boolean;
   speakingMessageId: string | null;
   onSpeak: (messageId: string, text: string) => void;
@@ -367,6 +371,7 @@ function ConversationChat({
   onSlotStatusChange,
   onTasksMutated,
   speechSupported,
+  hasSpeechVoice,
   autoRead,
   speakingMessageId,
   onSpeak,
@@ -404,7 +409,7 @@ function ConversationChat({
   );
   const isSlotVisibleRef = useRef(isVisible && isActive);
   const autoReadRef = useRef(autoRead);
-  const speechSupportedRef = useRef(speechSupported);
+  const speechSupportedRef = useRef(speechSupported && hasSpeechVoice);
   const onSpeakRef = useRef(onSpeak);
   const { isSubmitting, run: runSubmitGuard } = useSubmitGuard();
 
@@ -493,9 +498,9 @@ function ConversationChat({
   useEffect(() => {
     isSlotVisibleRef.current = isSlotVisible;
     autoReadRef.current = autoRead;
-    speechSupportedRef.current = speechSupported;
+    speechSupportedRef.current = speechSupported && hasSpeechVoice;
     onSpeakRef.current = onSpeak;
-  }, [isSlotVisible, autoRead, speechSupported, onSpeak]);
+  }, [isSlotVisible, autoRead, speechSupported, hasSpeechVoice, onSpeak]);
 
   // Register this slot as the active transcript target (never auto-sends).
   useEffect(() => {
@@ -743,6 +748,14 @@ function ConversationChat({
             showTrace && markdownToSpeechText(assistantText).length > 0;
           const isSpeakingThis = speakingMessageId === message.id;
 
+          const speakerLabel = !speechSupported
+            ? "Read aloud isn't supported in this browser."
+            : !hasSpeechVoice
+              ? "No en-IN or hi-IN voice is available in this browser."
+              : isSpeakingThis
+                ? "Stop reading"
+                : "Read reply aloud";
+
           return (
             <div key={message.id} className="mr-auto w-full max-w-full space-y-2.5">
               <div className="flex items-center gap-1.5">
@@ -750,23 +763,11 @@ function ConversationChat({
                 {canSpeakText ? (
                   <button
                     type="button"
-                    disabled={!speechSupported}
-                    aria-label={
-                      !speechSupported
-                        ? "Read aloud isn't supported in this browser."
-                        : isSpeakingThis
-                          ? "Stop reading"
-                          : "Read reply aloud"
-                    }
-                    title={
-                      !speechSupported
-                        ? "Read aloud isn't supported in this browser."
-                        : isSpeakingThis
-                          ? "Stop reading"
-                          : "Read reply aloud"
-                    }
+                    disabled={!speechSupported || !hasSpeechVoice}
+                    aria-label={speakerLabel}
+                    title={speakerLabel}
                     onClick={() => {
-                      if (!speechSupported) return;
+                      if (!speechSupported || !hasSpeechVoice) return;
                       if (isSpeakingThis) {
                         onStopSpeech();
                       } else {
@@ -1014,11 +1015,13 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
 
   const {
     supported: speechSupported,
+    voicesReady: speechVoicesReady,
     voices: speechVoices,
     settings: voiceSettings,
     speakingMessageId,
     updateSettings: updateVoiceSettings,
     speak: speakMessage,
+    previewVoice,
     stop: stopSpeech,
   } = useSpeechSynthesis();
 
@@ -1462,6 +1465,7 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
             onSlotStatusChange={handleSlotStatusChange}
             onTasksMutated={onTasksMutated}
             speechSupported={speechSupported}
+            hasSpeechVoice={speechVoices.length > 0}
             autoRead={voiceSettings.autoRead}
             speakingMessageId={speakingMessageId}
             onSpeak={speakMessage}
@@ -1478,10 +1482,14 @@ export function ChatPanel({ timeZone, isVisible, onTasksMutated }: ChatPanelProp
               slot.key === activeSlotKey && !showOverlayState ? (
                 <VoiceSettingsPopover
                   supported={speechSupported}
+                  voicesReady={speechVoicesReady}
                   micSupported={micSupported}
                   voices={speechVoices}
                   settings={voiceSettings}
+                  isPreviewing={speakingMessageId === VOICE_PREVIEW_MESSAGE_ID}
                   onUpdateSettings={updateVoiceSettings}
+                  onPreviewVoice={previewVoice}
+                  onStopSpeech={stopSpeech}
                 />
               ) : null
             }

@@ -1,8 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { chunkSpeechText, markdownToSpeechText } from "@/lib/speech-text";
 import {
+  getVoicePreviewText,
+  markdownToSpeechText,
+  splitSpeechSentences,
+} from "@/lib/speech-text";
+import {
+  DEFAULT_SPEECH_PITCH,
   getVoiceSettingsServerSnapshot,
   pickPreferredVoice,
   readVoiceSettings,
@@ -11,6 +16,9 @@ import {
   updateVoiceSettings,
   type VoiceSettings,
 } from "@/lib/voice-settings";
+
+export const SENTENCE_PAUSE_MS = 180;
+export const VOICE_PREVIEW_MESSAGE_ID = "__voice_preview__";
 
 function getSpeechSynthesis(): SpeechSynthesis | null {
   if (typeof window === "undefined") return null;
@@ -33,11 +41,13 @@ function getServerSupport(): boolean {
 
 export interface UseSpeechSynthesisResult {
   supported: boolean;
+  voicesReady: boolean;
   voices: SpeechSynthesisVoice[];
   settings: VoiceSettings;
   speakingMessageId: string | null;
   updateSettings: (patch: Partial<VoiceSettings>) => void;
   speak: (messageId: string, rawMarkdown: string) => void;
+  previewVoice: (voiceURI?: string | null) => void;
   stop: () => void;
 }
 
@@ -54,11 +64,13 @@ export function useSpeechSynthesis(): UseSpeechSynthesisResult {
   );
 
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voicesReady, setVoicesReady] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const activeRef = useRef(true);
   const runIdRef = useRef(0);
   const queueRef = useRef<string[]>([]);
+  const pauseTimerRef = useRef<number | null>(null);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const settingsRef = useRef<VoiceSettings>(settings);
 
@@ -70,9 +82,17 @@ export function useSpeechSynthesis(): UseSpeechSynthesisResult {
     settingsRef.current = settings;
   }, [settings]);
 
+  const clearPauseTimer = useCallback(() => {
+    if (pauseTimerRef.current !== null) {
+      window.clearTimeout(pauseTimerRef.current);
+      pauseTimerRef.current = null;
+    }
+  }, []);
+
   const stop = useCallback(() => {
     runIdRef.current += 1;
     queueRef.current = [];
+    clearPauseTimer();
     const synth = getSpeechSynthesis();
     if (synth) {
       try {
@@ -84,9 +104,9 @@ export function useSpeechSynthesis(): UseSpeechSynthesisResult {
     if (activeRef.current) {
       setSpeakingMessageId(null);
     }
-  }, []);
+  }, [clearPauseTimer]);
 
-  // Load voices asynchronously (voiceschanged) and clean up cleanly under StrictMode.
+  // Load voices asynchronously (voiceschanged), filter to en-IN/hi-IN only, and clean up under StrictMode.
   useEffect(() => {
     activeRef.current = true;
     const synth = getSpeechSynthesis();
@@ -100,11 +120,15 @@ export function useSpeechSynthesis(): UseSpeechSynthesisResult {
       if (!activeRef.current) return;
       try {
         const list = synth.getVoices();
-        const sorted = sortVoicesForPicker(Array.isArray(list) ? list : []);
-        voicesRef.current = sorted;
-        setVoices(sorted);
+        const filtered = sortVoicesForPicker(Array.isArray(list) ? list : []);
+        voicesRef.current = filtered;
+        setVoices(filtered);
       } catch {
         // Keep empty voice list safely.
+      } finally {
+        if (activeRef.current) {
+          setVoicesReady(true);
+        }
       }
     };
 
@@ -136,94 +160,144 @@ export function useSpeechSynthesis(): UseSpeechSynthesisResult {
       window.removeEventListener("beforeunload", handlePageHide);
       runIdRef.current += 1;
       queueRef.current = [];
+      clearPauseTimer();
       try {
         synth.cancel();
       } catch {
         // Ignore cleanup errors.
       }
     };
-  }, [stop]);
+  }, [stop, clearPauseTimer]);
 
-  const speak = useCallback((messageId: string, rawMarkdown: string) => {
-    const synth = getSpeechSynthesis();
-    if (!synth || !activeRef.current) return;
+  const speakQueue = useCallback(
+    (
+      messageId: string,
+      sentences: string[],
+      selectedVoice: SpeechSynthesisVoice,
+    ) => {
+      const synth = getSpeechSynthesis();
+      if (!synth || !activeRef.current || sentences.length === 0) return;
 
-    const cleaned = markdownToSpeechText(rawMarkdown);
-    const chunks = chunkSpeechText(cleaned);
-    if (chunks.length === 0) return;
-
-    // Cancel any existing utterance queue before starting the new message.
-    runIdRef.current += 1;
-    const runId = runIdRef.current;
-    queueRef.current = chunks;
-    try {
-      synth.cancel();
-    } catch {
-      // Ignore cancel errors prior to starting a fresh utterance.
-    }
-
-    setSpeakingMessageId(messageId);
-
-    const speakNext = () => {
-      if (!activeRef.current || runIdRef.current !== runId) return;
-      const nextChunk = queueRef.current.shift();
-      if (!nextChunk) {
-        setSpeakingMessageId(null);
-        return;
+      // Cancel any existing utterance queue and pending pause before starting.
+      runIdRef.current += 1;
+      const runId = runIdRef.current;
+      clearPauseTimer();
+      queueRef.current = [...sentences];
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore cancel errors prior to starting a fresh utterance.
       }
 
-      const utterance = new window.SpeechSynthesisUtterance(nextChunk);
-      const currentSettings = settingsRef.current;
-      const selectedVoice = pickPreferredVoice(
-        voicesRef.current,
-        currentSettings.voiceURI,
-      );
-      if (selectedVoice) {
-        utterance.voice = selectedVoice;
-        utterance.lang = selectedVoice.lang;
-      } else {
-        utterance.lang = "en-IN";
-      }
-      utterance.rate = currentSettings.rate;
+      setSpeakingMessageId(messageId);
 
-      utterance.onend = () => {
+      const speakNext = () => {
         if (!activeRef.current || runIdRef.current !== runId) return;
-        speakNext();
-      };
-
-      utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
-        if (!activeRef.current || runIdRef.current !== runId) return;
-        if (event.error === "canceled" || event.error === "interrupted") {
+        const nextChunk = queueRef.current.shift();
+        if (!nextChunk) {
+          setSpeakingMessageId(null);
           return;
         }
-        queueRef.current = [];
-        setSpeakingMessageId(null);
+
+        const utterance = new window.SpeechSynthesisUtterance(nextChunk);
+        const currentSettings = settingsRef.current;
+        utterance.voice = selectedVoice;
+        utterance.lang = selectedVoice.lang;
+        utterance.rate = currentSettings.rate;
+        utterance.pitch = DEFAULT_SPEECH_PITCH;
+
+        utterance.onend = () => {
+          if (!activeRef.current || runIdRef.current !== runId) return;
+          if (queueRef.current.length === 0) {
+            setSpeakingMessageId(null);
+            return;
+          }
+          // Short natural pause between sentences.
+          pauseTimerRef.current = window.setTimeout(() => {
+            pauseTimerRef.current = null;
+            speakNext();
+          }, SENTENCE_PAUSE_MS);
+        };
+
+        utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+          if (!activeRef.current || runIdRef.current !== runId) return;
+          if (event.error === "canceled" || event.error === "interrupted") {
+            return;
+          }
+          clearPauseTimer();
+          queueRef.current = [];
+          setSpeakingMessageId(null);
+        };
+
+        try {
+          synth.speak(utterance);
+        } catch {
+          clearPauseTimer();
+          queueRef.current = [];
+          if (activeRef.current && runIdRef.current === runId) {
+            setSpeakingMessageId(null);
+          }
+        }
       };
 
-      try {
-        synth.speak(utterance);
-      } catch {
-        queueRef.current = [];
-        if (activeRef.current && runIdRef.current === runId) {
-          setSpeakingMessageId(null);
-        }
+      speakNext();
+    },
+    [clearPauseTimer],
+  );
+
+  const speak = useCallback(
+    (messageId: string, rawMarkdown: string) => {
+      if (!activeRef.current) return;
+      const selectedVoice = pickPreferredVoice(
+        voicesRef.current,
+        settingsRef.current.voiceURI,
+      );
+      // Never silently fall back to US/UK/other voices if no en-IN or hi-IN voice exists.
+      if (!selectedVoice) return;
+
+      const cleaned = markdownToSpeechText(rawMarkdown);
+      const sentences = splitSpeechSentences(cleaned);
+      if (sentences.length === 0) return;
+
+      speakQueue(messageId, sentences, selectedVoice);
+    },
+    [speakQueue],
+  );
+
+  const previewVoice = useCallback(
+    (voiceURI?: string | null) => {
+      if (!activeRef.current) return;
+      const targetURI =
+        voiceURI !== undefined ? voiceURI : settingsRef.current.voiceURI;
+      const selectedVoice = pickPreferredVoice(voicesRef.current, targetURI);
+      if (!selectedVoice) return;
+
+      const previewText = getVoicePreviewText(selectedVoice.lang);
+      const sentences = splitSpeechSentences(previewText);
+      speakQueue(VOICE_PREVIEW_MESSAGE_ID, sentences, selectedVoice);
+    },
+    [speakQueue],
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<VoiceSettings>) => {
+      if (patch.voiceURI !== undefined) {
+        stop();
       }
-    };
-
-    speakNext();
-  }, []);
-
-  const updateSettings = useCallback((patch: Partial<VoiceSettings>) => {
-    updateVoiceSettings(patch);
-  }, []);
+      updateVoiceSettings(patch);
+    },
+    [stop],
+  );
 
   return {
     supported,
+    voicesReady,
     voices,
     settings,
     speakingMessageId,
     updateSettings,
     speak,
+    previewVoice,
     stop,
   };
 }

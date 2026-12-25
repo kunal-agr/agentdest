@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { chunkSpeechText, markdownToSpeechText } from "@/lib/speech-text";
+import {
+  chunkSpeechText,
+  getVoicePreviewText,
+  markdownToSpeechText,
+  splitSpeechSentences,
+} from "@/lib/speech-text";
 
 describe("markdownToSpeechText (FR-VOICE-003)", () => {
   it("strips fenced code blocks and replaces them with a short spoken notice", () => {
@@ -85,5 +90,28 @@ describe("chunkSpeechText (FR-VOICE-003)", () => {
     const unbroken = "a".repeat(65);
     const chunks = chunkSpeechText(unbroken, 25);
     expect(chunks).toEqual(["a".repeat(25), "a".repeat(25), "a".repeat(15)]);
+  });
+});
+
+describe("splitSpeechSentences and getVoicePreviewText", () => {
+  it("splits short text into individual sentences for natural pauses", () => {
+    expect(splitSpeechSentences("First sentence. Second sentence! Third one?")).toEqual([
+      "First sentence.",
+      "Second sentence!",
+      "Third one?",
+    ]);
+  });
+
+  it("splits Devanagari sentences on danda", () => {
+    expect(splitSpeechSentences("नमस्ते! मैं एजेंटडेस्क हूँ। आज के काम तैयार हैं।")).toEqual([
+      "नमस्ते!",
+      "मैं एजेंटडेस्क हूँ।",
+      "आज के काम तैयार हैं।",
+    ]);
+  });
+
+  it("returns locale-appropriate preview copy", () => {
+    expect(getVoicePreviewText("en-IN")).toContain("AgentDesk");
+    expect(getVoicePreviewText("hi-IN")).toContain("एजेंटडेस्क");
   });
 });

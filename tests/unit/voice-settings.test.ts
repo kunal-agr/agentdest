@@ -18,9 +18,10 @@ describe("voice-settings storage (FR-VOICE-003)", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns safe defaults with autoRead OFF and no autoSend field", () => {
+  it("returns safe defaults with rate 0.95, autoRead OFF, and no autoSend field", () => {
     const settings = readVoiceSettings();
     expect(settings).toEqual(DEFAULT_VOICE_SETTINGS);
+    expect(settings.rate).toBe(0.95);
     expect(settings.autoRead).toBe(false);
     expect(settings.recognitionLang).toBe("en-IN");
     expect("autoSend" in settings).toBe(false);
@@ -72,19 +73,20 @@ describe("pickPreferredVoice and sortVoicesForPicker (FR-VOICE-003)", () => {
   const voices: VoiceLike[] = [
     { voiceURI: "fr-local", name: "Thomas", lang: "fr-FR", localService: true },
     { voiceURI: "en-us-online", name: "Google US", lang: "en-US", localService: false },
+    { voiceURI: "hi-in-online", name: "Google hi-IN", lang: "hi-IN", localService: false },
     { voiceURI: "en-in-online", name: "Google en-IN", lang: "en-IN", localService: false },
     { voiceURI: "en-gb-local", name: "Daniel", lang: "en-GB", localService: true },
+    { voiceURI: "hi-in-local", name: "Lekha", lang: "hi-IN", localService: true },
     { voiceURI: "en-in-local", name: "Rishi", lang: "en-IN", localService: true },
   ];
 
-  it("orders en-IN first, then English, then others, with local voices before online", () => {
+  it("shows ONLY en-IN and hi-IN voices, with local voices before online", () => {
     const sorted = sortVoicesForPicker(voices);
     expect(sorted.map((v) => v.voiceURI)).toEqual([
       "en-in-local",
       "en-in-online",
-      "en-gb-local",
-      "en-us-online",
-      "fr-local",
+      "hi-in-local",
+      "hi-in-online",
     ]);
   });
 
@@ -97,13 +99,21 @@ describe("pickPreferredVoice and sortVoicesForPicker (FR-VOICE-003)", () => {
     expect(pickPreferredVoice(filtered, null)?.voiceURI).toBe("en-in-online");
   });
 
-  it("falls back to local en-* when no en-IN voice exists", () => {
+  it("falls back to local hi-IN when no en-IN voice exists", () => {
     const filtered = voices.filter((v) => !v.lang.startsWith("en-IN"));
-    expect(pickPreferredVoice(filtered, null)?.voiceURI).toBe("en-gb-local");
+    expect(pickPreferredVoice(filtered, null)?.voiceURI).toBe("hi-in-local");
   });
 
-  it("honors exact saved voiceURI when available", () => {
-    expect(pickPreferredVoice(voices, "en-us-online")?.voiceURI).toBe("en-us-online");
+  it("returns null instead of silently picking US/UK/other voices when no en-IN or hi-IN exists", () => {
+    const onlyForeign = voices.filter(
+      (v) => v.lang !== "en-IN" && v.lang !== "hi-IN",
+    );
+    expect(pickPreferredVoice(onlyForeign, null)).toBeNull();
+    expect(pickPreferredVoice(onlyForeign, "en-us-online")).toBeNull();
+  });
+
+  it("honors exact saved voiceURI when it is an en-IN or hi-IN voice", () => {
+    expect(pickPreferredVoice(voices, "hi-in-online")?.voiceURI).toBe("hi-in-online");
   });
 
   it("returns null when no voices exist", () => {

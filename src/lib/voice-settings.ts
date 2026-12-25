@@ -1,6 +1,7 @@
 export const VOICE_SETTINGS_STORAGE_KEY = "agentdest:voice-settings";
 
-export const SPEECH_RATE_OPTIONS = [0.85, 1, 1.15, 1.3, 1.5] as const;
+export const SPEECH_RATE_OPTIONS = [0.85, 0.95, 1, 1.15, 1.3, 1.5] as const;
+export const DEFAULT_SPEECH_PITCH = 1.0;
 export const RECOGNITION_LANGUAGES = ["en-IN", "hi-IN"] as const;
 export type RecognitionLanguage = (typeof RECOGNITION_LANGUAGES)[number];
 
@@ -14,7 +15,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   voiceURI: null,
-  rate: 1,
+  rate: 0.95,
   autoRead: false,
   recognitionLang: "en-IN",
   micNoticeAccepted: false,
@@ -149,48 +150,54 @@ function isEnglishIndian(lang: string): boolean {
   return normalizeLang(lang) === "en-in";
 }
 
-function isEnglish(lang: string): boolean {
-  const norm = normalizeLang(lang);
-  return norm === "en" || norm.startsWith("en-");
+function isHindiIndian(lang: string): boolean {
+  return normalizeLang(lang) === "hi-in";
+}
+
+export function isSupportedSpeechVoice(voice: Pick<VoiceLike, "lang">): boolean {
+  return isEnglishIndian(voice.lang) || isHindiIndian(voice.lang);
 }
 
 /**
- * Ranks voices with en-IN first, then other English voices, then any remaining
- * voice. Within the same language tier, prefers local voices over online ones,
- * then sorts alphabetically by name for stability.
+ * Keeps ONLY `en-IN` and `hi-IN` voices so US/UK/other voices are never silently
+ * shown or selected. Orders `en-IN` first, then `hi-IN`, preferring local voices
+ * over online ones within each tier, then alphabetically by name.
  */
 export function sortVoicesForPicker<T extends VoiceLike>(voices: T[]): T[] {
-  return [...voices].sort((a, b) => {
-    const tier = (v: VoiceLike) => (isEnglishIndian(v.lang) ? 0 : isEnglish(v.lang) ? 1 : 2);
-    const tierDiff = tier(a) - tier(b);
-    if (tierDiff !== 0) return tierDiff;
-    if (a.localService !== b.localService) {
-      return a.localService ? -1 : 1;
-    }
-    return a.name.localeCompare(b.name);
-  });
+  return voices
+    .filter(isSupportedSpeechVoice)
+    .sort((a, b) => {
+      const tier = (v: VoiceLike) => (isEnglishIndian(v.lang) ? 0 : 1);
+      const tierDiff = tier(a) - tier(b);
+      if (tierDiff !== 0) return tierDiff;
+      if (a.localService !== b.localService) {
+        return a.localService ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
 }
 
 /**
- * Picks the preferred voice:
- * 1. Exact saved `preferredVoiceURI` if present in `voices`.
+ * Picks the preferred `en-IN` or `hi-IN` voice:
+ * 1. Exact saved `preferredVoiceURI` if present and in `en-IN` / `hi-IN`.
  * 2. First `en-IN` voice, preferring `localService === true`.
- * 3. First `en-*` voice, preferring `localService === true`.
- * 4. First available voice, preferring `localService === true`.
+ * 3. First `hi-IN` voice, preferring `localService === true`.
+ * 4. `null` if neither `en-IN` nor `hi-IN` is available (never falls back to US/UK).
  */
 export function pickPreferredVoice<T extends VoiceLike>(
   voices: T[],
   preferredVoiceURI: string | null,
 ): T | null {
-  if (voices.length === 0) return null;
+  const supported = voices.filter(isSupportedSpeechVoice);
+  if (supported.length === 0) return null;
 
   if (preferredVoiceURI) {
-    const exact = voices.find((v) => v.voiceURI === preferredVoiceURI);
+    const exact = supported.find((v) => v.voiceURI === preferredVoiceURI);
     if (exact) return exact;
   }
 
   const pickTier = (predicate: (v: T) => boolean): T | null => {
-    const matches = voices.filter(predicate);
+    const matches = supported.filter(predicate);
     if (matches.length === 0) return null;
     const localMatch = matches.find((v) => v.localService);
     return localMatch ?? matches[0] ?? null;
@@ -198,7 +205,7 @@ export function pickPreferredVoice<T extends VoiceLike>(
 
   return (
     pickTier((v) => isEnglishIndian(v.lang)) ??
-    pickTier((v) => isEnglish(v.lang)) ??
-    pickTier(() => true)
+    pickTier((v) => isHindiIndian(v.lang)) ??
+    null
   );
 }

@@ -11,6 +11,7 @@ interface MockUtterance {
   text: string;
   lang: string;
   rate: number;
+  pitch: number;
   voice: SpeechSynthesisVoice | null;
   onend: ((event: SpeechSynthesisEvent) => void) | null;
   onerror: ((event: SpeechSynthesisErrorEvent) => void) | null;
@@ -41,6 +42,7 @@ function createMockSpeechSynthesis(initialVoices: SpeechSynthesisVoice[] = []) {
     text: string;
     lang = "";
     rate = 1;
+    pitch = 1;
     voice: SpeechSynthesisVoice | null = null;
     onend: ((event: SpeechSynthesisEvent) => void) | null = null;
     onerror: ((event: SpeechSynthesisErrorEvent) => void) | null = null;
@@ -163,7 +165,8 @@ describe("useSpeechSynthesis (FR-VOICE-003)", () => {
     vi.restoreAllMocks();
   });
 
-  it("loads voices on voiceschanged, picks local en-IN, plays chunks, and survives StrictMode", () => {
+  it("loads voices on voiceschanged, filters to en-IN/hi-IN only, pauses between sentences, sets rate 0.95 & pitch 1.0", () => {
+    vi.useFakeTimers();
     const mock = createMockSpeechSynthesis([]);
     Object.defineProperty(window, "speechSynthesis", {
       value: mock.synth,
@@ -186,32 +189,104 @@ describe("useSpeechSynthesis (FR-VOICE-003)", () => {
         makeVoice("us-online", "Google US", "en-US", false),
         makeVoice("in-online", "Google en-IN", "en-IN", false),
         makeVoice("in-local", "Rishi", "en-IN", true),
+        makeVoice("hi-local", "Lekha", "hi-IN", true),
       ]);
     });
 
+    // Only en-IN and hi-IN voices are kept (en-US excluded).
     expect(screen.getByTestId("voice-count")).toHaveTextContent("3");
 
-    const longText =
-      "First sentence completes here with extra detail so the full text clearly exceeds the chunk size. Second sentence continues with enough words to force a second chunk. Third sentence pushes past the limit cleanly. Fourth sentence wraps up.";
     act(() => {
-      api.speak("msg-1", `**Bold** ${longText}`);
+      api.speak("msg-1", "**Bold** First sentence. Second sentence.");
     });
 
     expect(mock.spoken).toHaveLength(1);
     expect(mock.spoken[0]?.voice?.voiceURI).toBe("in-local");
+    expect(mock.spoken[0]?.rate).toBe(0.95);
+    expect(mock.spoken[0]?.pitch).toBe(1.0);
     expect(mock.spoken[0]?.text).not.toContain("**");
     expect(screen.getByTestId("speaking")).toHaveTextContent("msg-1");
 
-    // Advance chunks via onend until complete (bounded to avoid hangs).
-    for (let i = 0; i < 10 && screen.getByTestId("speaking").textContent === "msg-1"; i += 1) {
-      const latest = mock.spoken[mock.spoken.length - 1];
-      act(() => {
-        latest?.onend?.({} as SpeechSynthesisEvent);
-      });
-    }
+    // Finishing sentence 1 waits for the short natural pause before speaking sentence 2.
+    act(() => {
+      mock.spoken[0]?.onend?.({} as SpeechSynthesisEvent);
+    });
+    expect(mock.spoken).toHaveLength(1);
 
-    expect(mock.spoken.length).toBeGreaterThanOrEqual(2);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(mock.spoken).toHaveLength(2);
+    expect(mock.spoken[1]?.text).toBe("Second sentence.");
+
+    act(() => {
+      mock.spoken[1]?.onend?.({} as SpeechSynthesisEvent);
+    });
     expect(screen.getByTestId("speaking")).toHaveTextContent("none");
+    vi.useRealTimers();
+  });
+
+  it("refuses to silently fall back to US/UK voices when no en-IN or hi-IN voice is available", () => {
+    const mock = createMockSpeechSynthesis([
+      makeVoice("us-online", "Google US", "en-US", false),
+      makeVoice("gb-local", "Daniel", "en-GB", true),
+    ]);
+    Object.defineProperty(window, "speechSynthesis", {
+      value: mock.synth,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: mock.FakeUtterance,
+      configurable: true,
+      writable: true,
+    });
+
+    let api!: ReturnType<typeof useSpeechSynthesis>;
+    render(<Harness onReady={(a) => (api = a)} />);
+
+    expect(screen.getByTestId("voice-count")).toHaveTextContent("0");
+    act(() => {
+      api.speak("msg-1", "Hello there.");
+    });
+    expect(mock.spoken).toHaveLength(0);
+    expect(screen.getByTestId("speaking")).toHaveTextContent("none");
+  });
+
+  it("stops active speech when changing voiceURI and plays voice preview without overlap", () => {
+    const mock = createMockSpeechSynthesis([
+      makeVoice("in-local", "Rishi", "en-IN", true),
+      makeVoice("hi-local", "Lekha", "hi-IN", true),
+    ]);
+    Object.defineProperty(window, "speechSynthesis", {
+      value: mock.synth,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: mock.FakeUtterance,
+      configurable: true,
+      writable: true,
+    });
+
+    let api!: ReturnType<typeof useSpeechSynthesis>;
+    render(<Harness onReady={(a) => (api = a)} />);
+
+    act(() => {
+      api.speak("msg-1", "Playing reply.");
+    });
+    expect(screen.getByTestId("speaking")).toHaveTextContent("msg-1");
+
+    act(() => {
+      api.updateSettings({ voiceURI: "hi-local" });
+    });
+    expect(screen.getByTestId("speaking")).toHaveTextContent("none");
+
+    act(() => {
+      api.previewVoice("hi-local");
+    });
+    expect(mock.spoken[mock.spoken.length - 1]?.voice?.voiceURI).toBe("hi-local");
+    expect(mock.spoken[mock.spoken.length - 1]?.text).toContain("नमस्ते");
   });
 
   it("ignores stale onend/onerror callbacks from cancelled utterances", () => {

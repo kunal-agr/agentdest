@@ -81,6 +81,47 @@ export function markdownToSpeechText(markdown: string): string {
 export const DEFAULT_SPEECH_CHUNK_SIZE = 180;
 
 /**
+ * Returns a short, natural preview sample sentence matching the voice locale
+ * so users can listen and compare available `en-IN` / `hi-IN` voices.
+ */
+export function getVoicePreviewText(lang: string | null | undefined): string {
+  const norm = (lang ?? "").toLowerCase().replace(/_/g, "-");
+  if (norm === "hi-in") {
+    return "नमस्ते! मैं एजेंटडेस्क हूँ। आज के आपके काम तैयार हैं।";
+  }
+  return "Hello! I am AgentDesk. You have three tasks due today, and your top priority is ready.";
+}
+
+/**
+ * Splits cleaned speech text into individual sentence-level segments so playback
+ * can insert short natural pauses between sentences. Overly long sentences are
+ * still split along clause/word boundaries within `maxChars`.
+ */
+export function splitSpeechSentences(
+  text: string,
+  maxChars: number = DEFAULT_SPEECH_CHUNK_SIZE,
+): string[] {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return [];
+
+  const limit = Math.max(20, Math.floor(maxChars));
+  const sentences = splitKeepingDelimiters(normalized, /(?<=[.!?।])\s+/);
+  const out: string[] = [];
+
+  for (const sentence of sentences) {
+    const part = sentence.trim();
+    if (!part) continue;
+    if (part.length <= limit) {
+      out.push(part);
+    } else {
+      out.push(...splitLongSegment(part, limit));
+    }
+  }
+
+  return out;
+}
+
+/**
  * Splits cleaned speech text into chunks of at most `maxChars` characters so
  * browser TTS engines (especially Chrome/Android) do not truncate long replies.
  */
