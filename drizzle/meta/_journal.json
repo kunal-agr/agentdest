@@ -36,6 +36,13 @@
       "when": 1798030255806,
       "tag": "0004_lush_umar",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798172850311,
+      "tag": "0005_smart_the_hand",
+      "breakpoints": true
     }
   ]
 }

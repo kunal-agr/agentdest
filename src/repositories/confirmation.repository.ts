@@ -27,6 +27,12 @@ export interface ConfirmationRepository {
     now: Date,
     tx?: DbTransaction,
   ): Promise<PendingActionRow | null>;
+  markStaleById(
+    userId: string,
+    id: string,
+    now: Date,
+    tx: DbTransaction,
+  ): Promise<PendingActionRow | null>;
   claimConfirmed(
     userId: string,
     id: string,
@@ -120,6 +126,28 @@ class DrizzleConfirmationRepository implements ConfirmationRepository {
           eq(pendingActions.id, id),
           eq(pendingActions.status, "PENDING"),
           lte(pendingActions.expiresAt, now),
+        ),
+      )
+      .returning();
+
+    return row ?? null;
+  }
+
+  async markStaleById(
+    userId: string,
+    id: string,
+    now: Date,
+    tx: DbTransaction,
+  ): Promise<PendingActionRow | null> {
+    const [row] = await tx
+      .update(pendingActions)
+      .set({ status: "STALE", resolvedAt: now })
+      .where(
+        and(
+          eq(pendingActions.userId, userId),
+          eq(pendingActions.id, id),
+          eq(pendingActions.status, "PENDING"),
+          gt(pendingActions.expiresAt, now),
         ),
       )
       .returning();

@@ -2,7 +2,11 @@ import { ZodError, type z } from "zod";
 import { AppError, type ErrorCode } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 
-export type ToolErrorCode = ErrorCode | "ALREADY_CONFIRMED" | "CONFIRMATION_EXPIRED";
+export type ToolErrorCode =
+  | ErrorCode
+  | "ALREADY_CONFIRMED"
+  | "CONFIRMATION_EXPIRED"
+  | "CONFIRMATION_STALE";
 
 export interface ToolErrorPayload {
   code: ToolErrorCode;

@@ -295,6 +295,12 @@ export function ToolCallCard({
         status: "expired",
         statusLabel: "Expired",
       };
+    } else if (confirmationStatus === "STALE") {
+      outcome = {
+        ...baseOutcome,
+        status: "expired",
+        statusLabel: "Changed",
+      };
     }
   }
 

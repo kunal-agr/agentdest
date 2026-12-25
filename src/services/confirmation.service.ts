@@ -13,13 +13,21 @@ import {
 import { taskService, type TaskService } from "@/services/task.service";
 import {
   bulkDeleteTasksPendingPayloadSchema,
+  bulkDeleteTasksSnapshotPayloadSchema,
   confirmationIdSchema,
   deleteTaskPendingPayloadSchema,
+  deleteTaskSnapshotPayloadSchema,
   type ConfirmationStatus,
 } from "@/validation/confirmation.schema";
+import type { TaskDto } from "@/services/task.service";
 
 export const CONFIRMATION_TTL_MS = 10 * 60 * 1000;
 export const MAX_PENDING_CONFIRMATIONS_PER_USER = 20;
+
+export const STALE_SINGLE_MESSAGE =
+  "This task changed since the confirmation was created. Please ask again.";
+export const STALE_BULK_MESSAGE =
+  "One or more tasks changed since the confirmation was created. Please ask again.";
 
 export interface ConfirmationDto {
   id: string;
@@ -58,7 +66,40 @@ export type CancelActionIdempotentResult =
       status: "EXPIRED";
       alreadyResolved: true;
       confirmation: ConfirmationDto;
+    }
+  | {
+      status: "STALE";
+      alreadyResolved: true;
+      confirmation: ConfirmationDto;
     };
+
+interface TaskSnapshotCandidate {
+  id: string;
+  title: string;
+  dueDate?: string | null;
+  completed?: boolean;
+  updatedAt?: string;
+}
+
+function isSnapshotFresh(snapshot: TaskSnapshotCandidate, current: TaskDto | undefined): boolean {
+  if (!current) {
+    return false;
+  }
+  // Fail closed for legacy payloads created before snapshot hardening.
+  if (
+    snapshot.updatedAt === undefined ||
+    snapshot.completed === undefined ||
+    snapshot.dueDate === undefined
+  ) {
+    return false;
+  }
+  return (
+    current.title === snapshot.title &&
+    current.dueDate === snapshot.dueDate &&
+    current.completed === snapshot.completed &&
+    current.updatedAt === snapshot.updatedAt
+  );
+}
 
 function toConfirmationDto(row: PendingActionRow): ConfirmationDto {
   return {
@@ -73,11 +114,14 @@ function toConfirmationDto(row: PendingActionRow): ConfirmationDto {
   };
 }
 
-function conflictForStatus(status: ConfirmationStatus): ConflictError {
+function conflictForStatus(status: ConfirmationStatus, isBulk = false): ConflictError {
   if (status === "EXPIRED") {
     return new ConflictError(
       "This confirmation has expired. Please ask again if you still want to delete.",
     );
+  }
+  if (status === "STALE") {
+    return new ConflictError(isBulk ? STALE_BULK_MESSAGE : STALE_SINGLE_MESSAGE);
   }
   if (status === "CONFIRMED") {
     return new ConflictError("This confirmation has already been used.");
@@ -110,12 +154,18 @@ export class ConfirmationService {
     conversationId?: string | null;
     taskId: string;
     title: string;
+    dueDate: string | null;
+    completed: boolean;
+    updatedAt: string;
     now?: Date;
   }): Promise<ConfirmationDto> {
     const now = input.now ?? new Date();
-    const payload: DeleteTaskPendingPayload = deleteTaskPendingPayloadSchema.parse({
+    const payload: DeleteTaskPendingPayload = deleteTaskSnapshotPayloadSchema.parse({
       taskId: input.taskId,
       title: input.title,
+      dueDate: input.dueDate,
+      completed: input.completed,
+      updatedAt: input.updatedAt,
     });
 
     await this.ensureUnderPendingCap(input.userId, now);
@@ -134,11 +184,17 @@ export class ConfirmationService {
   async createBulkDeleteTasksConfirmation(input: {
     userId: string;
     conversationId?: string | null;
-    items: Array<{ id: string; title: string }>;
+    items: Array<{
+      id: string;
+      title: string;
+      dueDate: string | null;
+      completed: boolean;
+      updatedAt: string;
+    }>;
     now?: Date;
   }): Promise<ConfirmationDto> {
     const now = input.now ?? new Date();
-    const payload: BulkDeleteTasksPendingPayload = bulkDeleteTasksPendingPayloadSchema.parse({
+    const payload: BulkDeleteTasksPendingPayload = bulkDeleteTasksSnapshotPayloadSchema.parse({
       items: input.items,
     });
 
@@ -182,57 +238,80 @@ export class ConfirmationService {
     const id = confirmationIdSchema.parse(rawId);
 
     const outcome = await this.repo.runInTransaction(async (tx) => {
-      const claimed = await this.repo.claimConfirmed(userId, id, now, tx);
-
-      if (!claimed) {
-        const existing = await this.repo.findById(userId, id, tx);
-        if (!existing) {
-          return { kind: "not_found" as const };
-        }
-        if (existing.status === "PENDING" && existing.expiresAt.getTime() <= now.getTime()) {
-          await this.repo.markExpiredById(userId, id, now, tx);
-          return { kind: "conflict" as const, status: "EXPIRED" as const };
-        }
-        return { kind: "conflict" as const, status: existing.status };
+      const existing = await this.repo.findById(userId, id, tx);
+      if (!existing) {
+        return { kind: "not_found" as const };
       }
 
-      if (claimed.actionType === "DELETE_TASK") {
-        const payload = deleteTaskPendingPayloadSchema.parse(claimed.payload);
-        let deletedCount = 0;
-        let alreadyGoneCount = 0;
+      const isBulk = existing.actionType === "BULK_DELETE_TASKS";
+      if (existing.status === "PENDING" && existing.expiresAt.getTime() <= now.getTime()) {
+        await this.repo.markExpiredById(userId, id, now, tx);
+        return { kind: "conflict" as const, status: "EXPIRED" as const, isBulk };
+      }
+      if (existing.status !== "PENDING") {
+        return { kind: "conflict" as const, status: existing.status, isBulk };
+      }
 
-        try {
-          await this.tasks.delete(userId, payload.taskId, tx);
-          deletedCount = 1;
-        } catch (error) {
-          if (error instanceof NotFoundError) {
-            alreadyGoneCount = 1;
-          } else {
-            throw error;
-          }
+      const snapshots: TaskSnapshotCandidate[] = isBulk
+        ? bulkDeleteTasksPendingPayloadSchema.parse(existing.payload).items
+        : (() => {
+            const p = deleteTaskPendingPayloadSchema.parse(existing.payload);
+            return [
+              {
+                id: p.taskId,
+                title: p.title,
+                dueDate: p.dueDate,
+                completed: p.completed,
+                updatedAt: p.updatedAt,
+              },
+            ];
+          })();
+
+      const targetIds = snapshots.map((item) => item.id);
+      const lockedTasks = await this.tasks.getByIdsForUpdate(userId, targetIds, tx);
+      const taskById = new Map(lockedTasks.map((task) => [task.id, task]));
+
+      const allFresh = snapshots.every((snap) => isSnapshotFresh(snap, taskById.get(snap.id)));
+      if (!allFresh) {
+        await this.repo.markStaleById(userId, id, now, tx);
+        // Return instead of throwing so Postgres commits the STALE transition.
+        return { kind: "conflict" as const, status: "STALE" as const, isBulk };
+      }
+
+      const claimed = await this.repo.claimConfirmed(userId, id, now, tx);
+      if (!claimed) {
+        const latest = await this.repo.findById(userId, id, tx);
+        if (!latest) {
+          return { kind: "not_found" as const };
         }
+        if (latest.status === "PENDING" && latest.expiresAt.getTime() <= now.getTime()) {
+          await this.repo.markExpiredById(userId, id, now, tx);
+          return { kind: "conflict" as const, status: "EXPIRED" as const, isBulk };
+        }
+        return { kind: "conflict" as const, status: latest.status, isBulk };
+      }
 
+      if (!isBulk) {
+        await this.tasks.delete(userId, targetIds[0], tx);
         return {
           kind: "confirmed" as const,
           confirmation: toConfirmationDto(claimed),
-          deletedCount,
-          alreadyGoneCount,
+          deletedCount: 1,
+          alreadyGoneCount: 0,
           totalCount: 1,
         };
       }
 
-      const payload = bulkDeleteTasksPendingPayloadSchema.parse(claimed.payload);
-      const ids = payload.items.map((item) => item.id);
-      const deletedRows = await this.tasks.bulkDelete(userId, { ids }, tx);
+      const deletedRows = await this.tasks.bulkDelete(userId, { ids: targetIds }, tx);
       const deletedCount = deletedRows.length;
-      const alreadyGoneCount = Math.max(0, ids.length - deletedCount);
+      const alreadyGoneCount = Math.max(0, targetIds.length - deletedCount);
 
       return {
         kind: "confirmed" as const,
         confirmation: toConfirmationDto(claimed),
         deletedCount,
         alreadyGoneCount,
-        totalCount: ids.length,
+        totalCount: targetIds.length,
       };
     });
 
@@ -240,7 +319,7 @@ export class ConfirmationService {
       throw new NotFoundError("Confirmation not found.");
     }
     if (outcome.kind === "conflict") {
-      throw conflictForStatus(outcome.status);
+      throw conflictForStatus(outcome.status, outcome.isBulk);
     }
 
     return {
@@ -266,11 +345,12 @@ export class ConfirmationService {
         if (!existing) {
           return { kind: "not_found" as const };
         }
+        const isBulk = existing.actionType === "BULK_DELETE_TASKS";
         if (existing.status === "PENDING" && existing.expiresAt.getTime() <= now.getTime()) {
           await this.repo.markExpiredById(userId, id, now, tx);
-          return { kind: "conflict" as const, status: "EXPIRED" as const };
+          return { kind: "conflict" as const, status: "EXPIRED" as const, isBulk };
         }
-        return { kind: "conflict" as const, status: existing.status };
+        return { kind: "conflict" as const, status: existing.status, isBulk };
       }
 
       return {
@@ -283,7 +363,7 @@ export class ConfirmationService {
       throw new NotFoundError("Confirmation not found.");
     }
     if (outcome.kind === "conflict") {
-      throw conflictForStatus(outcome.status);
+      throw conflictForStatus(outcome.status, outcome.isBulk);
     }
 
     return { confirmation: outcome.confirmation };
@@ -292,7 +372,7 @@ export class ConfirmationService {
   /**
    * Idempotent variant used by the cancelPendingAction agent tool (QA-05).
    * Returns the resolved status instead of throwing ConflictError so the tool can return
-   * ok: true only for CANCELLED and distinct error codes for CONFIRMED/EXPIRED.
+   * ok: true only for CANCELLED and distinct error codes for CONFIRMED/EXPIRED/STALE.
    */
   async cancelActionIdempotent(
     userId: string,
@@ -338,6 +418,14 @@ export class ConfirmationService {
       if (existing.status === "CONFIRMED") {
         return {
           status: "CONFIRMED" as const,
+          alreadyResolved: true as const,
+          confirmation: toConfirmationDto(existing),
+        };
+      }
+
+      if (existing.status === "STALE") {
+        return {
+          status: "STALE" as const,
           alreadyResolved: true as const,
           confirmation: toConfirmationDto(existing),
         };

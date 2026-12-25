@@ -1,15 +1,24 @@
 import { ApiError } from "@/lib/tasks-api";
 
-export type ConfirmationStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED";
+export type ConfirmationStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED" | "STALE";
 export type ConfirmationActionType = "DELETE_TASK" | "BULK_DELETE_TASKS";
 
 export interface DeleteTaskPayloadDto {
   taskId: string;
   title: string;
+  dueDate?: string | null;
+  completed?: boolean;
+  updatedAt?: string;
 }
 
 export interface BulkDeleteTasksPayloadDto {
-  items: Array<{ id: string; title: string }>;
+  items: Array<{
+    id: string;
+    title: string;
+    dueDate?: string | null;
+    completed?: boolean;
+    updatedAt?: string;
+  }>;
 }
 
 export interface ConfirmationDto {

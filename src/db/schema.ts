@@ -149,6 +149,7 @@ export const pendingActionStatusEnum = pgEnum("pending_action_status", [
   "CONFIRMED",
   "CANCELLED",
   "EXPIRED",
+  "STALE",
 ]);
 
 export type PendingActionType = "DELETE_TASK" | "BULK_DELETE_TASKS";
@@ -156,10 +157,21 @@ export type PendingActionType = "DELETE_TASK" | "BULK_DELETE_TASKS";
 export interface DeleteTaskPendingPayload {
   taskId: string;
   title: string;
+  dueDate?: string | null;
+  completed?: boolean;
+  updatedAt?: string;
+}
+
+export interface BulkDeleteTasksPendingItem {
+  id: string;
+  title: string;
+  dueDate?: string | null;
+  completed?: boolean;
+  updatedAt?: string;
 }
 
 export interface BulkDeleteTasksPendingPayload {
-  items: Array<{ id: string; title: string }>;
+  items: BulkDeleteTasksPendingItem[];
 }
 
 export type PendingActionPayload = DeleteTaskPendingPayload | BulkDeleteTasksPendingPayload;

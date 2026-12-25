@@ -122,6 +122,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
       conversationId: CONV_ID,
       taskId: created.id,
       title: created.title,
+      dueDate: created.dueDate,
+      completed: created.completed,
+      updatedAt: created.updatedAt,
     });
 
     mockGetCurrentUserId.mockResolvedValue(USER_B);
@@ -155,6 +158,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
       userId: USER_A,
       taskId: created.id,
       title: created.title,
+      dueDate: created.dueDate,
+      completed: created.completed,
+      updatedAt: created.updatedAt,
       now: past,
     });
 
@@ -190,6 +196,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
       userId: USER_A,
       taskId: created.id,
       title: created.title,
+      dueDate: created.dueDate,
+      completed: created.completed,
+      updatedAt: created.updatedAt,
     });
 
     const results = await Promise.allSettled([
@@ -206,28 +215,102 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
     await expect(taskService.getById(USER_A, created.id)).rejects.toThrow();
   });
 
-  it("bulk confirm deletes remaining tasks and reports already-gone count gracefully (FR-TOOL-007)", async () => {
+  it("rejects single and bulk confirm as STALE when any task changes or is deleted before Confirm", async () => {
     const t1 = await taskService.create(USER_A, { title: "Bulk 1" });
     const t2 = await taskService.create(USER_A, { title: "Bulk 2" });
+    const service = new ConfirmationService();
+
+    // 1. Single delete renamed in Classic mode before Confirm -> 409 STALE, task untouched
+    const singleConf = await service.createDeleteTaskConfirmation({
+      userId: USER_A,
+      conversationId: CONV_ID,
+      taskId: t1.id,
+      title: t1.title,
+      dueDate: t1.dueDate,
+      completed: t1.completed,
+      updatedAt: t1.updatedAt,
+    });
+    await taskService.update(USER_A, t1.id, { title: "Bulk 1 renamed" });
+
+    const singleConfirmRes = await confirmRoute(
+      makeRequest("POST", `/api/confirmations/${singleConf.id}/confirm`),
+      params(singleConf.id),
+    );
+    expect(singleConfirmRes.status).toBe(409);
+    const [singleRow] = await getDb()
+      .select()
+      .from(pendingActions)
+      .where(eq(pendingActions.id, singleConf.id));
+    expect(singleRow?.status).toBe("STALE");
+    expect((await taskService.getById(USER_A, t1.id)).title).toBe("Bulk 1 renamed");
+
+    // 2. Bulk delete where 1 of 2 tasks was deleted before Confirm -> 409 STALE, remaining task untouched
+    const refreshedT1 = await taskService.getById(USER_A, t1.id);
+    const bulkConf = await service.createBulkDeleteTasksConfirmation({
+      userId: USER_A,
+      conversationId: CONV_ID,
+      items: [
+        {
+          id: refreshedT1.id,
+          title: refreshedT1.title,
+          dueDate: refreshedT1.dueDate,
+          completed: refreshedT1.completed,
+          updatedAt: refreshedT1.updatedAt,
+        },
+        {
+          id: t2.id,
+          title: t2.title,
+          dueDate: t2.dueDate,
+          completed: t2.completed,
+          updatedAt: t2.updatedAt,
+        },
+      ],
+    });
+    await taskService.delete(USER_A, refreshedT1.id);
+
+    await expect(service.confirmAction(USER_A, bulkConf.id)).rejects.toThrow(
+      /One or more tasks changed since the confirmation was created/i,
+    );
+    const [bulkRow] = await getDb()
+      .select()
+      .from(pendingActions)
+      .where(eq(pendingActions.id, bulkConf.id));
+    expect(bulkRow?.status).toBe("STALE");
+    expect((await taskService.getById(USER_A, t2.id)).id).toBe(t2.id);
+  });
+
+  it("bulk confirm deletes all tasks when snapshots match", async () => {
+    const t1 = await taskService.create(USER_A, { title: "Bulk ok 1" });
+    const t2 = await taskService.create(USER_A, { title: "Bulk ok 2" });
     const service = new ConfirmationService();
     const confirmation = await service.createBulkDeleteTasksConfirmation({
       userId: USER_A,
       conversationId: CONV_ID,
       items: [
-        { id: t1.id, title: t1.title },
-        { id: t2.id, title: t2.title },
+        {
+          id: t1.id,
+          title: t1.title,
+          dueDate: t1.dueDate,
+          completed: t1.completed,
+          updatedAt: t1.updatedAt,
+        },
+        {
+          id: t2.id,
+          title: t2.title,
+          dueDate: t2.dueDate,
+          completed: t2.completed,
+          updatedAt: t2.updatedAt,
+        },
       ],
     });
 
-    // Simulate user deleting one task in Classic mode before clicking Confirm.
-    await taskService.delete(USER_A, t1.id);
-
     const result = await service.confirmAction(USER_A, confirmation.id);
     expect(result.confirmation.status).toBe("CONFIRMED");
-    expect(result.deletedCount).toBe(1);
-    expect(result.alreadyGoneCount).toBe(1);
+    expect(result.deletedCount).toBe(2);
+    expect(result.alreadyGoneCount).toBe(0);
     expect(result.totalCount).toBe(2);
 
+    await expect(taskService.getById(USER_A, t1.id)).rejects.toThrow();
     await expect(taskService.getById(USER_A, t2.id)).rejects.toThrow();
   });
 
@@ -238,6 +321,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
       userId: USER_A,
       taskId: created.id,
       title: created.title,
+      dueDate: created.dueDate,
+      completed: created.completed,
+      updatedAt: created.updatedAt,
     });
 
     const cancelRes = await cancelRoute(
@@ -260,6 +346,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
         userId: USER_A,
         taskId: created.id,
         title: created.title,
+        dueDate: created.dueDate,
+        completed: created.completed,
+        updatedAt: created.updatedAt,
       });
     }
 
@@ -268,6 +357,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
         userId: USER_A,
         taskId: created.id,
         title: created.title,
+        dueDate: created.dueDate,
+        completed: created.completed,
+        updatedAt: created.updatedAt,
       }),
     ).rejects.toThrow(/20 pending deletion confirmations/i);
   });
@@ -280,6 +372,9 @@ describe("Confirmations end-to-end (FR-SAFE-001, FR-SAFE-002, FR-TOOL-007)", () 
       conversationId: CONV_ID,
       taskId: created.id,
       title: created.title,
+      dueDate: created.dueDate,
+      completed: created.completed,
+      updatedAt: created.updatedAt,
     });
 
     // User B cannot cancel User A's pending action.

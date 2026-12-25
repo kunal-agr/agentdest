@@ -31,6 +31,7 @@ function createMockRepo(): { [K in keyof TaskRepository]: ReturnType<typeof vi.f
     create: vi.fn<TaskRepository["create"]>(),
     findMany: vi.fn<TaskRepository["findMany"]>(),
     findById: vi.fn<TaskRepository["findById"]>(),
+    findByIdsForUpdate: vi.fn<TaskRepository["findByIdsForUpdate"]>(),
     update: vi.fn<TaskRepository["update"]>(),
     delete: vi.fn<TaskRepository["delete"]>(),
     markCompleted: vi.fn<TaskRepository["markCompleted"]>(),

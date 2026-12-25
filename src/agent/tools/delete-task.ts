@@ -28,6 +28,9 @@ export function buildDeleteTaskTool(
             conversationId: ctx.conversationId ?? null,
             taskId: task.id,
             title: task.title,
+            dueDate: task.dueDate,
+            completed: task.completed,
+            updatedAt: task.updatedAt,
             now: ctx.now,
           });
           return ok({
@@ -36,6 +39,9 @@ export function buildDeleteTaskTool(
             actionType: "DELETE_TASK" as const,
             taskId: task.id,
             title: task.title,
+            dueDate: task.dueDate,
+            completed: task.completed,
+            updatedAt: task.updatedAt,
             expiresAt: confirmation.expiresAt,
             summary: `Task "${task.title}" has NOT been deleted yet. Ask the user to click Confirm or Cancel below.`,
           });

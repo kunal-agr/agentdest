@@ -176,10 +176,11 @@ async function resetAndSeedCase(
       priority: spec.priority ?? "MEDIUM",
       ...(dueDate ? { dueDate } : {}),
     });
+    let seeded = created;
     if (spec.completed) {
-      await taskService.complete(userId, created.id);
+      seeded = await taskService.complete(userId, created.id);
     }
-    seededTasks.push(created);
+    seededTasks.push(seeded);
   }
 
   let historyMessages: Array<{ role: "user" | "assistant"; parts: unknown[] }> = [];
@@ -189,6 +190,9 @@ async function resetAndSeedCase(
       userId,
       taskId: target.id,
       title: target.title,
+      dueDate: target.dueDate,
+      completed: target.completed,
+      updatedAt: target.updatedAt,
       now,
     });
     historyMessages = [

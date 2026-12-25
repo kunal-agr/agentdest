@@ -451,8 +451,20 @@ describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-
         userId: ctx.userId,
         conversationId: CONVERSATION_ID,
         items: [
-          { id: ID_1, title: "Task 1" },
-          { id: ID_2, title: "Task 2" },
+          {
+            id: ID_1,
+            title: "Task 1",
+            dueDate: "2026-12-24T11:30:00.000Z",
+            completed: false,
+            updatedAt: "2026-12-23T07:00:00.000Z",
+          },
+          {
+            id: ID_2,
+            title: "Task 2",
+            dueDate: "2026-12-24T11:30:00.000Z",
+            completed: false,
+            updatedAt: "2026-12-23T07:00:00.000Z",
+          },
         ],
       }),
     );
@@ -463,8 +475,20 @@ describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-
       expect(result.data.actionType).toBe("BULK_DELETE_TASKS");
       expect(result.data.count).toBe(2);
       expect(result.data.items).toEqual([
-        { id: ID_1, title: "Task 1" },
-        { id: ID_2, title: "Task 2" },
+        {
+          id: ID_1,
+          title: "Task 1",
+          dueDate: "2026-12-24T11:30:00.000Z",
+          completed: false,
+          updatedAt: "2026-12-23T07:00:00.000Z",
+        },
+        {
+          id: ID_2,
+          title: "Task 2",
+          dueDate: "2026-12-24T11:30:00.000Z",
+          completed: false,
+          updatedAt: "2026-12-23T07:00:00.000Z",
+        },
       ]);
       expect(result.data.summary).toContain("NOT been deleted");
     }
@@ -587,6 +611,21 @@ describe("deleteTask and bulkDeleteTasks confirmation creation (FR-TOOL-007, FR-
     if (!expired.ok) {
       expect(expired.error.code).toBe("CONFIRMATION_EXPIRED");
       expect(expired.error.message).toMatch(/expired/i);
+    }
+
+    // 4b. Already STALE -> ok: false, CONFIRMATION_STALE
+    vi.mocked(confirmations.cancelActionIdempotent).mockResolvedValueOnce({
+      status: "STALE",
+      alreadyResolved: true,
+      confirmation: { ...baseDto, status: "STALE" },
+    });
+    const stale = await execTool(tools.cancelPendingAction, {
+      confirmationId: CONFIRMATION_ID,
+    });
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) {
+      expect(stale.error.code).toBe("CONFIRMATION_STALE");
+      expect(stale.error.message).toMatch(/changed/i);
     }
 
     // 5. Missing -> ok: false, NOT_FOUND

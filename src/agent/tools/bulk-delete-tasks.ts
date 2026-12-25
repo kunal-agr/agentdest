@@ -24,13 +24,25 @@ export function buildBulkDeleteTasksTool(
     execute: async (rawArgs) =>
       runTool("bulkDeleteTasks", bulkDeleteTasksSchema, rawArgs, async ({ ids }) => {
         const uniqueIds = Array.from(new Set(ids));
-        const items: Array<{ id: string; title: string }> = [];
+        const items: Array<{
+          id: string;
+          title: string;
+          dueDate: string | null;
+          completed: boolean;
+          updatedAt: string;
+        }> = [];
         const missingIds: string[] = [];
 
         for (const id of uniqueIds) {
           try {
             const task = await service.getById(ctx.userId, id);
-            items.push({ id: task.id, title: task.title });
+            items.push({
+              id: task.id,
+              title: task.title,
+              dueDate: task.dueDate,
+              completed: task.completed,
+              updatedAt: task.updatedAt,
+            });
           } catch (error) {
             if (error instanceof NotFoundError) {
               missingIds.push(id);

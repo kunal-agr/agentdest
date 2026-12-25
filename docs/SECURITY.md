@@ -21,13 +21,13 @@ Scope: local development first, written so it still holds when auth and deployme
 | T8 | **SQL injection** | Drizzle parameterized queries; no string-built SQL | Code review |
 | T9 | **XSS through model or task text** | Render as text or sanitized markdown; no `dangerouslySetInnerHTML` for model/user content | Component tests |
 | T10 | **Invalid or malicious input** | Zod validation on every API and tool input; max lengths | Validation tests |
-| T11 | **Stale or replayed confirmations** | Pending actions are single-use, expire (default 10 min), and are bound to the user | Confirmation tests |
+| T11 | **Stale, changed, or replayed confirmations** | Pending actions are single-use, expire atomically in 10 min (`expires_at > now`), are bound to the user, store a task snapshot (`title`, `dueDate`, `completed`, `updatedAt`), lock rows deterministically (`ORDER BY id FOR UPDATE`), and fail closed as `STALE` if any task changed or disappeared (or if a legacy payload lacks snapshot fields) | Confirmation unit & integration tests |
 
 ## 3. Tool authorization rules
 1. A tool may only call a `TaskService` method with the server-provided `userId`.
 2. A tool may not call another tool's side effects directly.
 3. A tool that changes data returns the real outcome; it never returns a fabricated success.
-4. Destructive tools (`deleteTask`, `bulkDeleteTasks`) never execute directly; they create one pending action (`DELETE_TASK` or `BULK_DELETE_TASKS` with `{ items: [{ id, title }] }`). A tool that only reduces harm (such as `cancelPendingAction`) may exist; confirming a destructive action strictly requires a user click through `/api/confirmations/:id/confirm` and must never be exposed as a tool.
+4. Destructive tools (`deleteTask`, `bulkDeleteTasks`) never execute directly; they create one pending action (`DELETE_TASK` or `BULK_DELETE_TASKS` with `{ items: [{ id, title, dueDate, completed, updatedAt }] }`, capped at `MAX_BULK_ITEMS = 50`). A tool that only reduces harm (such as `cancelPendingAction`) may exist; it returns `ok: true` only when status is `CANCELLED` and returns distinct errors for `ALREADY_CONFIRMED`, `CONFIRMATION_EXPIRED`, and `CONFIRMATION_STALE`. Confirming a destructive action strictly requires a user click through `/api/confirmations/:id/confirm` and must never be exposed as a tool.
 5. New tools must be added to the tools table in `SRS.md` section 4.4 (single source of truth) and get tests before use.
 
 ## 4. Prompt-injection stance

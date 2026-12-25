@@ -15,6 +15,7 @@ export interface TaskRepository {
   create(userId: string, input: CreateTaskInput): Promise<TaskRow>;
   findMany(userId: string, query: ListTasksQuery): Promise<TaskRow[]>;
   findById(userId: string, id: string): Promise<TaskRow | null>;
+  findByIdsForUpdate(userId: string, ids: string[], tx: DbTransaction): Promise<TaskRow[]>;
   update(userId: string, id: string, input: UpdateTaskInput): Promise<TaskRow | null>;
   delete(userId: string, id: string, tx?: DbTransaction): Promise<TaskRow | null>;
   markCompleted(userId: string, id: string): Promise<TaskRow | null>;
@@ -151,6 +152,23 @@ export class DrizzleTaskRepository implements TaskRepository {
       .limit(1);
 
     return row ?? null;
+  }
+
+  /**
+   * Locks matching task rows inside a transaction in deterministic UUID order (ORDER BY id ASC)
+   * to avoid deadlocks between concurrent bulk operations (e.g. confirm vs update/bulkDelete).
+   */
+  async findByIdsForUpdate(userId: string, ids: string[], tx: DbTransaction): Promise<TaskRow[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const sortedUniqueIds = Array.from(new Set(ids)).sort();
+    return tx
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), inArray(tasks.id, sortedUniqueIds)))
+      .orderBy(asc(tasks.id))
+      .for("update");
   }
 
   async update(userId: string, id: string, input: UpdateTaskInput): Promise<TaskRow | null> {

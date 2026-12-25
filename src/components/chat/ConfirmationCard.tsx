@@ -43,9 +43,11 @@ function getPreviewItems(props: ConfirmationCardProps): ConfirmationItemPreview[
 function FinalStatusBanner({
   status,
   summary,
+  isBulk,
 }: {
   status: Exclude<ConfirmationStatus, "PENDING">;
   summary: string | null;
+  isBulk: boolean;
 }) {
   if (status === "CONFIRMED") {
     return (
@@ -60,6 +62,18 @@ function FinalStatusBanner({
       <div className="mt-2 flex items-center gap-1.5 text-xs font-medium text-muted">
         <XCircle className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
         <span>Cancelled — no tasks were deleted.</span>
+      </div>
+    );
+  }
+  if (status === "STALE") {
+    return (
+      <div className="mt-2 flex items-center gap-1.5 text-xs font-medium text-warning">
+        <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        <span>
+          {isBulk
+            ? "One or more tasks changed since the confirmation was created. Please ask again."
+            : "This task changed since the confirmation was created. Please ask again."}
+        </span>
       </div>
     );
   }
@@ -151,6 +165,9 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
     try {
       const latest = await fetchConfirmation(confirmationId);
       applyServerStatus(latest.status);
+      if (latest.status !== "PENDING") {
+        setErrorMessage(null);
+      }
     } catch {
       // Keep the displayed conflict message if status lookup also fails.
     }
@@ -314,7 +331,7 @@ export function ConfirmationCard(props: ConfirmationCardProps) {
             </>
           ) : (
             <>
-              <FinalStatusBanner status={status} summary={outcomeSummary} />
+              <FinalStatusBanner status={status} summary={outcomeSummary} isBulk={isBulk} />
               {errorMessage ? (
                 <p className="mt-1 text-xs text-muted">{errorMessage}</p>
               ) : null}

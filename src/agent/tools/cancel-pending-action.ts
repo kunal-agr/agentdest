@@ -16,7 +16,7 @@ export const cancelPendingActionInputSchema = z.object({
  * Cancels a pending destructive confirmation action owned by ctx.userId.
  * Safe harm-reducing tool: never deletes tasks and cannot confirm actions.
  * Idempotent for CANCELLED (returns ok: true with alreadyResolved: true).
- * Returns ok: false with distinct codes for CONFIRMED or EXPIRED.
+ * Returns ok: false with distinct codes for CONFIRMED, EXPIRED, or STALE.
  */
 export function buildCancelPendingActionTool(
   ctx: AgentContext,
@@ -26,7 +26,7 @@ export function buildCancelPendingActionTool(
     description:
       "Cancel a pending deletion confirmation by its `confirmationId` when the user says no or changes their mind. " +
       "This tool ONLY cancels the pending confirmation (marking it CANCELLED) and NEVER deletes any tasks. " +
-      "Idempotent if already CANCELLED. Returns ok: false (ALREADY_CONFIRMED or CONFIRMATION_EXPIRED) otherwise. " +
+      "Idempotent if already CANCELLED. Returns ok: false (ALREADY_CONFIRMED, CONFIRMATION_EXPIRED, or CONFIRMATION_STALE) otherwise. " +
       "There is no tool to confirm deletion — only the user clicking the Confirm button can confirm.",
     inputSchema: cancelPendingActionInputSchema,
     execute: async (rawArgs) =>
@@ -50,6 +50,12 @@ export function buildCancelPendingActionTool(
             return fail(
               "CONFIRMATION_EXPIRED",
               "This confirmation has already expired. No tasks were deleted.",
+            );
+          }
+          if (result.status === "STALE") {
+            return fail(
+              "CONFIRMATION_STALE",
+              "This confirmation is no longer valid because the task changed since it was created. No tasks were deleted.",
             );
           }
           return ok({

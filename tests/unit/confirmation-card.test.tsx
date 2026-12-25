@@ -199,6 +199,63 @@ describe("ConfirmationCard (DESIGN.md 4.8, FR-CHAT-007)", () => {
     expect(screen.queryByRole("button", { name: "Confirm delete" })).not.toBeInTheDocument();
   });
 
+  it("shows STALE banner after 409 conflict without calling onResolved (no misleading follow-up)", async () => {
+    const user = userEvent.setup();
+    const onResolved = vi.fn();
+    let status: "PENDING" | "STALE" = "PENDING";
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/api/confirmations/${CONF_ID}`) && (!init?.method || init.method === "GET")) {
+        return jsonResponse({
+          confirmation: {
+            id: CONF_ID,
+            conversationId: null,
+            actionType: "DELETE_TASK",
+            payload: { taskId: "t1", title: "Buy milk" },
+            status,
+            createdAt: "2026-12-23T12:00:00.000Z",
+            expiresAt: "2026-12-23T12:10:00.000Z",
+            resolvedAt: status === "STALE" ? "2026-12-23T12:01:00.000Z" : null,
+          },
+        });
+      }
+      if (url.endsWith(`/api/confirmations/${CONF_ID}/confirm`)) {
+        status = "STALE";
+        return jsonResponse(
+          {
+            error: {
+              code: "CONFLICT",
+              message: "This task changed since the confirmation was created. Please ask again.",
+            },
+          },
+          409,
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    render(
+      <ConfirmationCard
+        confirmationId={CONF_ID}
+        actionType="DELETE_TASK"
+        title="Buy milk"
+        onResolved={onResolved}
+      />,
+    );
+
+    const confirmBtn = await screen.findByRole("button", { name: "Confirm delete" });
+    await user.click(confirmBtn);
+
+    expect(
+      await screen.findByText(
+        "This task changed since the confirmation was created. Please ask again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm delete" })).not.toBeInTheDocument();
+    expect(onResolved).not.toHaveBeenCalled();
+  });
+
   it("keeps Confirmed state calm without an alarming error when follow-up chat POST gets 429", async () => {
     const user = userEvent.setup();
     const onTasksMutated = vi.fn();

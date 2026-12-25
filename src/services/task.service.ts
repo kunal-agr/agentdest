@@ -72,6 +72,20 @@ export class TaskService {
     return toTaskDto(row);
   }
 
+  /**
+   * Reads and row-locks tasks inside a transaction in deterministic id order.
+   * Used by ConfirmationService to verify task snapshots before deleting.
+   */
+  async getByIdsForUpdate(
+    userId: string,
+    rawIds: string[],
+    tx: DbTransaction,
+  ): Promise<TaskDto[]> {
+    const ids = rawIds.map((rawId) => taskIdSchema.parse(rawId));
+    const rows = await this.repo.findByIdsForUpdate(userId, ids, tx);
+    return rows.map(toTaskDto);
+  }
+
   async update(userId: string, rawId: string, rawInput: UpdateTaskServiceInput): Promise<TaskDto> {
     const id = taskIdSchema.parse(rawId);
     const input = updateTaskSchema.parse(rawInput);

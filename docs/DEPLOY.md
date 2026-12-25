@@ -65,6 +65,15 @@ Do **not** run migrations during `next build` or automatically on every Vercel b
    ```
 6. In Supabase Table Editor, confirm these tables exist: `tasks`, `users`, `accounts`, `sessions`, `verification_tokens`, `chat_usage_events`, `conversations`, `messages`, `pending_actions`, `tool_call_logs`.
 
+### Rollout order for `0005_smart_the_hand.sql` (`STALE` enum value)
+
+Because `0005_smart_the_hand.sql` adds `'STALE'` to `pending_action_status` (a single additive `ALTER TYPE` statement that does **not** use the new value in the same migration), and Vercel deploys automatically on push:
+
+1. **Run the production migration FIRST** (old deployed code keeps working normally because `'STALE'` is purely additive).
+2. Use the verified-SSL method above in your own PowerShell terminal (Session pooler port **`5432`**, `?sslmode=verify-full&sslrootcert=C:/certs/prod-ca-2021.crt`, `npm run db:migrate`, then `Remove-Item Env:DATABASE_URL`).
+   - **Honesty note:** This `sslmode=verify-full&sslrootcert=...` migration method has **not** been tested against the live production URL yet. Verify it works on your machine before automating it.
+3. **THEN push/deploy the code** so the new code that writes `'STALE'` only runs after the enum value already exists in production.
+
 ---
 
 ## 4. Production Environment Variables (Vercel)
